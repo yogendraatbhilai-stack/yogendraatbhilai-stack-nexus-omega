@@ -32,7 +32,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 <body>
 <div style="background:#0E2A47;color:#fff;padding:10px 20px;font-family:Inter,Arial,sans-serif;font-size:13px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ffffff22"><span><a href="dashboard.html" style="color:#dfe7ee;text-decoration:none;">&larr; Nexus dashboard</a></span><span id="nexusWho" style="color:#dfe7ee;"></span></div>
 <div class="top">
-  <div><div class="mark">OMEGA <b>FINANCIAL</b></div><div class="sub">Periodic Portfolio Review Generator · build 10-Dec-b</div></div>
+  <div><div class="mark">OMEGA <b>FINANCIAL</b></div><div class="sub">Periodic Portfolio Review Generator · build 10-Dec-c</div></div>
   <div class="sp"></div>
   <button class="btn ghost" id="bAI" disabled>✦ Write AI commentary</button>
   <button class="btn gold" id="bPrint" disabled>Save to Nexus</button>
@@ -361,6 +361,8 @@ td[contenteditable]:focus{outline:2px solid var(--gold);background:#fff}
   ];
 
   function parse(pages) {
+    /* a long figure that the PDF wraps over two lines (e.g. "10,58,51,47" above and "3" below its row) is joined back into the row */
+    pages.forEach(pg => { const L = pg.lines; for (let i = 0; i + 2 < L.length; i++) { const a = L[i], row = L[i + 1], b = L[i + 2]; if (a.items.length === 1 && b.items.length === 1 && row.items.length >= 3 && /^\d[\d,]*$/.test(a.items[0].s) && /^\d{1,3}$/.test(b.items[0].s) && a.items[0].x > 300 && b.items[0].x > a.items[0].x && b.items[0].x - a.items[0].x < 60 && a.y - row.y < 12 && row.y - b.y < 12) { row.items.push({ s: a.items[0].s + b.items[0].s, x: a.items[0].x, y: row.y }); row.items.sort((p, q) => p.x - q.x); L.splice(i + 2, 1); L.splice(i, 1); } } });
     const P = {
       client: {}, distributor: {}, period: {}, contents: [], found: [], otherHoldings: [], psumFlags: {}, investors: [], products: [], indices: [],
       totals: {}, assetByInvestor: { cols: [], rows: [] }, assetByAmc: { cols: [], rows: [] },
@@ -509,7 +511,7 @@ td[contenteditable]:focus{outline:2px solid var(--gold);background:#fff}
           if (/^(Scheme with Folio|Opening|Balance|BM|\(%\)|Current Cost|Total Inv)/i.test(t) || /^(Opening|Balance)\b/.test(l.items[0].s) || l.items[0].x > 200) return; // header fragments
           const fo = /^\[([^\]]+)\]$/.exec(t);
           if (fo && st.last && !st.last.folio) { st.last.folio = fo[1]; return; } // folio wrapped below the figures
-          if (st.last && !st.await && !st.last.folio && st.lastY != null && st.lastY - l.y > 0 && st.lastY - l.y < 7 && !CAT_RE.test(t)) { st.last.scheme = (st.last.scheme + ' ' + t).trim(); return; } // name tail wrapped below the figures (folio hidden)
+          if (st.last && !st.await && !st.last.folio && st.lastY != null && st.lastY - l.y > 0 && st.lastY - l.y < 7 && !CAT_RE.test(t)) { const mt = /^(.*?)\s*\[([^\]]+)\]$/.exec(t); if (mt) { st.last.scheme = (st.last.scheme + ' ' + mt[1]).trim(); st.last.folio = mt[2]; } else st.last.scheme = (st.last.scheme + ' ' + t).trim(); return; } // name tail wrapped below the figures (and its folio, if shown)
           const fo2 = /^(.*?)\s*\[([^\]]+)\]$/.exec(t);
           if (fo2 && st.last && !st.last.folio && (st.lastY == null || st.lastY - l.y < 14)) { st.last.scheme = (st.last.scheme + ' ' + fo2[1]).trim(); st.last.folio = fo2[2]; return; } // name tail + folio wrapped below
           if (l.items.length === 1 && l.items[0].x < 60 && CAT_RE.test(t) && !/\[/.test(t)) { st.cat = t; st.expectCat = false; st.await = false; st.pending = ''; return; }
@@ -1126,7 +1128,7 @@ td[contenteditable]:focus{outline:2px solid var(--gold);background:#fff}
         ? (() => { const g = {}; P.txnHoldings.forEach(h => { const k = h.investor + '|' + h.scheme; g[k] = (g[k] || 0) + h.value; }); const p = {}; P.schemes.forEach(s => { const k = s.investor + '|' + s.scheme; p[k] = (p[k] || 0) + s.value; }); return Object.keys(g).filter(k => g[k] > 0 && !near(g[k], p[k], 3)).map(k => ({ scheme: k.split('|')[1] })); })()
         : P.txnHoldings.filter(h => h.value > 0).filter(h => { const s = P.schemes.find(x => x.investor === h.investor && x.folio === h.folio && x.scheme === h.scheme); return !s || !near(s.value, h.value, 2); });
       chk('Transaction statement values match each holding', !bad.length, bad.length ? bad.map(b => b.scheme).join(', ') : `${P.txnHoldings.filter(h => h.value > 0).length} holdings`);
-      if (lots.length && !A.otherProducts.length && A.costSource === 'capital-gain lots') chk('Amount invested matches transaction statement', near(sum(P.txnHoldings, h => h.cost), A.cost, 10), `₹${Math.round(A.cost).toLocaleString('en-IN')}`);
+      if (lots.length && !A.otherProducts.length && A.costSource === 'capital-gain lots') chk('Amount invested matches transaction statement', near(sum(P.txnHoldings.filter(h => h.value > 0), h => h.cost), A.cost, 10), `₹${Math.round(A.cost).toLocaleString('en-IN')}`);
     }
     if (P.warnings.length) chk('All statement lines read', false, `${P.warnings.length} line(s) skipped`);
     A.checks = C;
