@@ -1659,18 +1659,21 @@ $('bAI').onclick = async () => {
 /* ---------- Save to Nexus: paginate into A4 pages with the Omega letterhead on every page ---------- */
 const pgSkip = el => el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.classList.contains('addrow') || el.classList.contains('sguard');
 const PG_SPLIT = ['hb', 'cards', 'tiles', 'glance', 'mcards', 'ocards', 'gcards', 'insg', 'chips'];
+/* Blocks keep a list of their wrapper ancestors (.part, .sec, .cover ...) so CSS such as ".cover h1 span" or ".content .sec h2" still applies. */
 function pgBlocks(root) {
-  const out = [];
-  const walk = el => {
+  const out = [], seen = new Set();
+  const walk = (el, anc) => {
     if (el.nodeType !== 1 || pgSkip(el)) return;
     const cl = el.classList;
-    if (cl.contains('part')) { if (cl.contains('pb')) out.push({ brk: true }); [...el.children].forEach(walk); return; }
-    if (cl.contains('sec') || cl.contains('cover') || cl.contains('scroll') || el.tagName === 'DETAILS' || el.tagName === 'SECTION') { [...el.children].forEach(walk); return; }
-    out.push({ el, keep: cl.contains('shead') || cl.contains('pban') || (cl.contains('ch') && el.tagName !== 'TABLE') || el.tagName === 'SUMMARY' });
+    if (cl.contains('part') && cl.contains('pb')) out.push({ brk: true });
+    if (cl.contains('part') || cl.contains('sec') || cl.contains('cover') || cl.contains('scroll') || el.tagName === 'DETAILS' || el.tagName === 'SECTION') { const a2 = anc.concat([el]); [...el.children].forEach(c => walk(c, a2)); return; }
+    const firstIn = anc.filter(a => !seen.has(a)); firstIn.forEach(a => seen.add(a));
+    out.push({ el, anc, firstIn, keep: cl.contains('shead') || cl.contains('pban') || (cl.contains('ch') && el.tagName !== 'TABLE') || el.tagName === 'SUMMARY' });
   };
-  [...root.children].forEach(walk);
+  [...root.children].forEach(c => walk(c, []));
   return out;
 }
+const PG_FONTS = ['400 14px Manrope', '600 14px Manrope', '700 14px Manrope', '800 14px Manrope', '700 14px Merriweather', '400 14px "Open Sans"', '600 14px "Open Sans"', '700 14px "Open Sans"'];
 async function buildPdfPages() {
   const live = document.querySelector('#report .content'), hdr = document.querySelector('#report .ph'), ftr = document.querySelector('#report .pf');
   if (!live || !hdr || !ftr) throw new Error('The report is not ready.');
@@ -1687,9 +1690,18 @@ async function buildPdfPages() {
   };
   const fits = () => cur.scrollHeight <= cur.clientHeight + 1;
   const tidy = () => { const f = cur.firstElementChild; if (f) f.style.marginTop = '0'; };
-  const isEmpty = () => !cur.firstElementChild;
-  // place one element; split it across pages only when it is taller than a whole page
-  function flowSplit(el) {
+  // wrap an element in shallow copies of its original ancestors; only the first piece of a section keeps the section's top gap
+  const put = (d, el, first) => {
+    let outer = el;
+    for (let i = d.anc.length - 1; i >= 0; i--) {
+      const a = d.anc[i]; let w;
+      if (a.tagName === 'DETAILS') { w = document.createElement('div'); w.className = a.className; } else { w = a.cloneNode(false); w.removeAttribute('id'); }
+      if (!(first && d.firstIn.includes(a))) w.style.marginTop = '0';
+      w.appendChild(outer); outer = w;
+    }
+    return outer;
+  };
+  function flowSplit(d, el, first) {
     const cl = el.classList;
     let items, mk;
     if (el.tagName === 'TABLE') {
@@ -1700,39 +1712,43 @@ async function buildPdfPages() {
       items = [...el.children];
       mk = () => { const s = el.cloneNode(false); return { shell: s, holder: s }; };
     } else if (cl.contains('two')) {
-      [...el.children].forEach(ch => placeEl(ch.cloneNode(true))); return;
-    } else { return; } // cannot split: leave as is (clipped)
-    let { shell, holder } = mk(); cur.appendChild(shell);
-    items.forEach((it, i) => {
+      [...el.children].forEach((ch, i) => placeEl(d, ch.cloneNode(true), first && i === 0)); return;
+    } else { cur.appendChild(put(d, el, first)); return; } // cannot split: leave as is
+    let { shell, holder } = mk(); cur.appendChild(put(d, shell, first));
+    items.forEach(it => {
       const c = it.cloneNode(true); holder.appendChild(c);
       if (!fits() && holder.children.length > 1) {
         c.remove();
-        if (el.tagName === 'TABLE' && i === items.length - 1 && el.tFoot) { /* tfoot added below */ }
-        newPage(); ({ shell, holder } = mk()); cur.appendChild(shell); holder.appendChild(c);
+        newPage(); ({ shell, holder } = mk()); cur.appendChild(put(d, shell, false)); holder.appendChild(c);
       }
     });
-    if (el.tagName === 'TABLE' && el.tFoot) { shell.appendChild(el.tFoot.cloneNode(true)); if (!fits()) { shell.tFoot.remove(); newPage(); const m = mk(); cur.appendChild(m.shell); m.shell.appendChild(el.tFoot.cloneNode(true)); } }
+    if (el.tagName === 'TABLE' && el.tFoot) {
+      shell.appendChild(el.tFoot.cloneNode(true));
+      if (!fits()) { shell.tFoot.remove(); newPage(); const m = mk(); cur.appendChild(put(d, m.shell, false)); m.shell.appendChild(el.tFoot.cloneNode(true)); }
+    }
   }
-  function placeEl(c) {
+  function placeEl(d, el, first = true) {
     if (!cur) newPage();
-    cur.appendChild(c);
+    const o = put(d, el, first);
+    cur.appendChild(o);
     if (fits()) { tidy(); return; }
-    if (!isEmpty() && cur.children.length > 1) { c.remove(); newPage(); cur.appendChild(c); tidy(); if (fits()) return; }
-    c.remove(); flowSplit(c);
+    if (cur.children.length > 1) { o.remove(); newPage(); cur.appendChild(o); tidy(); if (fits()) return; }
+    o.remove(); flowSplit(d, el, first);
   }
   function placeUnit(unit) {
     if (!cur) newPage();
-    const cs = unit.map(u => u.el.cloneNode(true));
-    cs.forEach(c => cur.appendChild(c));
+    const os = unit.map(u => put(u, u.el.cloneNode(true), true));
+    os.forEach(o => cur.appendChild(o));
     if (fits()) { tidy(); return; }
-    cs.forEach(c => c.remove());
-    if (cur.firstElementChild) { newPage(); }
-    cs.forEach(c => cur.appendChild(c));
+    os.forEach(o => o.remove());
+    if (cur.firstElementChild) newPage();
+    os.forEach(o => cur.appendChild(o));
     tidy();
     if (fits()) return;
-    // taller than a page even on its own: keep the heading(s), split the last element
-    const last = cs.pop(); last.remove();
-    flowSplit(last);
+    // taller than a page even alone: keep the heading(s), split the last element
+    os.pop().remove();
+    const last = unit[unit.length - 1];
+    flowSplit(last, last.el.cloneNode(true), true);
   }
   const blocks = pgBlocks(live);
   for (let i = 0; i < blocks.length; i++) {
@@ -1740,9 +1756,8 @@ async function buildPdfPages() {
     if (b.brk) { cur = null; continue; }
     const unit = [b];
     while (unit[unit.length - 1].keep && i + 1 < blocks.length && !blocks[i + 1].brk) { i++; unit.push(blocks[i]); }
-    if (unit.length === 1) placeEl(b.el.cloneNode(true)); else placeUnit(unit);
+    if (unit.length === 1) placeEl(b, b.el.cloneNode(true), true); else placeUnit(unit);
   }
-  // drop empty trailing pages, then number the rest
   for (let i = pages.length - 1; i > 0 && !pages[i].querySelector('.pgc').firstElementChild; i--) { pages[i].remove(); pages.pop(); }
   pages.forEach((pg, i) => { const w = pg.querySelector('.ph .web'); if (w) w.insertAdjacentHTML('beforeend', `<div style="font-size:10px;color:#777;text-align:right;margin-top:2px">Page ${i + 1} of ${pages.length}</div>`); });
   return { host, pages };
@@ -1763,7 +1778,7 @@ async function saveReviewToNexus() {
     for (let i = 0; i < built.pages.length; i++) {
       setStatus(`Preparing page ${i + 1} of ${built.pages.length}…`);
       const pg = built.pages[i];
-      const c = await html2canvas(pg, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, width: pg.offsetWidth, height: pg.offsetHeight, windowWidth: pg.offsetWidth, windowHeight: pg.offsetHeight, scrollX: 0, scrollY: 0 });
+      const c = await html2canvas(pg, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, width: pg.offsetWidth, height: pg.offsetHeight, windowWidth: pg.offsetWidth, windowHeight: pg.offsetHeight, scrollX: 0, scrollY: 0, onclone: async d => { try { await Promise.all(PG_FONTS.map(f => d.fonts.load(f))); await d.fonts.ready; } catch (e) { } } });
       if (i) pdf.addPage();
       pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297);
     }
