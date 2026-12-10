@@ -32,7 +32,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 <body>
 <div style="background:#0E2A47;color:#fff;padding:10px 20px;font-family:Inter,Arial,sans-serif;font-size:13px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ffffff22"><span><a href="dashboard.html" style="color:#dfe7ee;text-decoration:none;">&larr; Nexus dashboard</a></span><span id="nexusWho" style="color:#dfe7ee;"></span></div>
 <div class="top">
-  <div><div class="mark">OMEGA <b>FINANCIAL</b></div><div class="sub">Periodic Portfolio Review Generator</div></div>
+  <div><div class="mark">OMEGA <b>FINANCIAL</b></div><div class="sub">Periodic Portfolio Review Generator · build 10-Dec-b</div></div>
   <div class="sp"></div>
   <button class="btn ghost" id="bAI" disabled>✦ Write AI commentary</button>
   <button class="btn gold" id="bPrint" disabled>Save to Nexus</button>
@@ -291,7 +291,7 @@ td[contenteditable]:focus{outline:2px solid var(--gold);background:#fff}
 .pgx{position:relative!important;width:210mm!important;max-width:none!important;height:297mm!important;overflow:hidden!important;margin:0!important;box-shadow:none!important;background:#fff}
 .pgx .ph{position:absolute;top:0;left:0;right:0;height:33mm}
 .pgx .pf{position:absolute;bottom:0;left:0;right:0;height:27mm}
-.pgx .pgc{position:absolute;top:35mm;left:0;right:0;height:231mm;overflow:hidden;padding:0 17mm 0 19mm!important}
+.pgx .pgc{position:absolute;top:35mm;left:0;right:0;height:233mm;overflow:hidden;padding:0 17mm 0 19mm!important}
 .pgx .narr [contenteditable]{box-shadow:none}
 .pgx *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @media print{
@@ -1671,6 +1671,8 @@ function pgBlocks(root) {
     out.push({ el, anc, firstIn, keep: cl.contains('shead') || cl.contains('pban') || (cl.contains('ch') && el.tagName !== 'TABLE') || el.tagName === 'SUMMARY' });
   };
   [...root.children].forEach(c => walk(c, []));
+  // a short note stays with the block above it, so it is never left alone at the top of a page
+  for (let i = 0; i + 1 < out.length; i++) if (out[i].el && out[i + 1].el && (out[i + 1].el.classList.contains('note') || out[i + 1].el.classList.contains('narr'))) out[i].keep = true;
   return out;
 }
 const PG_FONTS = ['400 14px Manrope', '600 14px Manrope', '700 14px Manrope', '800 14px Manrope', '700 14px Merriweather', '400 14px "Open Sans"', '600 14px "Open Sans"', '700 14px "Open Sans"'];
