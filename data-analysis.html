@@ -312,6 +312,7 @@ tr.click:hover td { background:#FFF7DA !important; } tr.sel td { background: lin
 .rcard .rr .t { color: var(--fg); } .rcard .rr .v { text-align:right; color: var(--navy); font-weight:600; white-space:nowrap; }
 .rcard .rr .bar { grid-column:1 / -1; height:5px; border-radius:3px; background:#EEF2F7; overflow:hidden; } .rcard .rr .bar i { display:block; height:100%; }
 @media print { .kpi, #actionCard, .lede-card, th { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .card:hover, .kpi:hover { transform:none; } }
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#0E2A47;color:#fff;padding:12px 20px;border-radius:10px;font-size:14px;z-index:99999;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:80vw}.toast.err{background:#B23A3A}.toast.ok{background:#1F6F4A}
 </style>
 </head>
 <body>
@@ -319,7 +320,7 @@ tr.click:hover td { background:#FFF7DA !important; } tr.sel td { background: lin
 <header class="top">
   <div>
     <h1>SIP Cancellation &amp; Pause Analyser</h1>
-    <div class="brand">Omega Financial · AMFI Registered MFD · <b>we empower with conviction</b> · build 15-Dec-a</div>
+    <div class="brand">Omega Financial · AMFI Registered MFD · <b>we empower with conviction</b> · build 15-Dec-b</div>
     <span class="mode-badge hidden" id="modeBadge"></span>
   </div>
   <div class="top-actions">
@@ -1488,7 +1489,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   function csv(name, rows, cols) {
     const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     const text = '﻿' + [cols.map((c) => c[0]).join(',')].concat(rows.map((r) => cols.map((c) => esc(typeof c[1] === 'function' ? c[1](r) : r[c[1]])).join(','))).join('\r\n');
-    try { if (window.NexusBridge && NexusBridge.logEvent) NexusBridge.logEvent('data_analysis_csv_export', { file: name, rows: rows.length }); } catch (e) {}
+    try { if (typeof NexusBridge !== 'undefined' && NexusBridge.logEvent) NexusBridge.logEvent('data_analysis_csv_export', { file: name, rows: rows.length }); } catch (e) {}
     const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })), download: name });
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
@@ -1500,7 +1501,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   async function saveToNexus() {
     const btn = $('btnPrint'), old = btn.textContent;
     if (!(state.cxl.length || state.pauses.length)) return;
-    if (!window.NexusBridge || !window.html2canvas || !window.jspdf) { nexusToast('Save is not ready yet. Refresh the page and try again.', 'err'); return; }
+    if (typeof NexusBridge === 'undefined' || !window.html2canvas || !window.jspdf) { alert('Save is not ready: ' + (typeof NexusBridge === 'undefined' ? 'Nexus scripts did not load' : 'PDF libraries did not load') + '. Refresh (Ctrl+Shift+R) and try again.'); return; }
     if (!confirm('Save this analysis to Nexus?\n\nThe saved report is locked: it cannot be edited afterwards and the PDF can be downloaded only from Nexus → Reports. It holds summary figures only, not client lists.')) return;
     btn.disabled = true; btn.textContent = 'Saving…';
     $('qaBox').open = true;
@@ -1575,10 +1576,10 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         data: NexusBridge.toSafeJSON({ period, filters: filt, headline: $('lede').textContent.trim(), kpis, mode: $('modeBadge').textContent, files: R.files.map((f) => f.name), cancellationRows: R.cxlRows, pauseRows: R.pauseRows, rmUnmapped: R.rmUnmapped, pages: pages.length }),
         pdfBlob: blob
       });
-      nexusToast('Saved to Nexus (' + pages.length + ' pages). This report is now locked; download it from Nexus → Reports.', 'ok');
+      alert('Saved to Nexus (' + pages.length + ' pages). The report is locked; download it from Nexus → Reports.'); nexusToast('Saved to Nexus.', 'ok');
       btn.textContent = 'Saved ✓'; setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 4000);
     } catch (e) {
-      console.error(e); nexusToast('Could not save to Nexus: ' + (e.message || e), 'err'); btn.textContent = old; btn.disabled = false;
+      console.error(e); alert('Could not save to Nexus: ' + (e.message || e)); nexusToast('Could not save to Nexus: ' + (e.message || e), 'err'); btn.textContent = old; btn.disabled = false;
     }
   }
   $('btnPrint').onclick = saveToNexus;
