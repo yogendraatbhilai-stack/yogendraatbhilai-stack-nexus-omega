@@ -66,6 +66,7 @@ textarea{width:100%;min-height:56px}
 .subtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .subtabs button{border:1px solid #C5CED8;background:#fff;border-radius:16px;padding:5px 12px;font-size:12.5px;cursor:pointer;color:var(--navy)}
 .subtabs button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.calg .cdh{font-size:11px;color:var(--muted);text-align:center;padding:2px}.calg .cd{min-height:78px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:3px;font-size:12px}.calg .cd.off{background:transparent;border:0}.calg .cd.hol{background:#F1F3F6}.calg .cd.tod{outline:2px solid var(--gold)}.calg .dn{font-size:11px;color:var(--muted)}.evchip{color:#fff;border-radius:5px;padding:2px 5px;margin-top:2px;font-size:11px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.evchip.tbc{border:1px dashed #fff;outline:1px dashed #6B7785}.evchip:hover{filter:brightness(1.15)}
 #modal{position:fixed;inset:0;background:rgba(14,42,71,.45);display:none;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto;z-index:20}
 #modal .box{background:#fff;border-radius:12px;max-width:920px;width:100%;padding:18px 20px}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;display:none;z-index:30}
@@ -174,7 +175,9 @@ const SRC={
  rep_rbe:{l:'RBE daily reports submitted',u:'%'},
  rep_brand:{l:'Brand Manager daily reports submitted',u:'%'},
  team_reviewed:{l:'Team daily reports reviewed by DSCM',u:'%'},
- team_verified:{l:'Team jobs verified within 2 working days',u:'%'}
+ team_verified:{l:'Team jobs verified within 2 working days',u:'%'},
+ ev_ontime:{l:'Event checklist tasks done on time — this KRA',u:'%',k:1},
+ ev_ready:{l:'Events fully prepared before the event date (all pre-event tasks done)',u:'%'}
 };
 
 /* ===================== Defaults ===================== */
@@ -274,7 +277,7 @@ function defaults(){
     DRL:[{n:'Logged',p:0},{n:'Brief accepted',p:10},{n:'In production',p:30},{n:'Internal QC',p:50},{n:'Compliance review',p:65},{n:'Requester review',p:80},{n:'Final approved',p:90},{n:'Delivered',p:100}],
     BRA:[{n:'Planned',p:0},{n:'In progress',p:40},{n:'Under review',p:70},{n:'Approved',p:90},{n:'Completed',p:100}]
    },
-   kras:defaultKras(),jobs:defaultJobs()
+   kras:defaultKras(),jobs:defaultJobs(),events:[],evTemplates:defaultEvTemplates()
   },
   items:[],daily:[],jobs:{},meas:{},ovr:{},snapshots:{},welcomed:false,lastBackup:'',actor:'hos'
  };
@@ -297,7 +300,7 @@ const rowToItem=r=>Object.assign(newItem(r.log),r.data,{id:r.id,approval:r.appro
 /* only send what really changed: keys that were never stored and still hold their default are left out */
 function itemPayload(it){const raw=it._raw||{},def=newItem(it.log),d={};Object.keys(it).forEach(k=>{if(['id','approval','requesterId','requesterName','version','dept','_raw'].indexOf(k)>=0)return;if(!(k in raw)&&JSON.stringify(it[k])===JSON.stringify(def[k]))return;d[k]=it[k];});return d;}
 function replaceItem(ni){const i=S.allItems.findIndex(x=>x.id===ni.id);if(i>=0)S.allItems[i]=ni;else S.allItems.push(ni);S.items=S.allItems.filter(x=>x.approval==='approved');}
-async function loadMembers(){const{data,error}=await nexus.from('dd_members').select('*');if(error)throw error;MEMBERS=data||[];const me=MEMBERS.find(m=>m.user_id===CTX.profile.id);ME.dept=(me&&me.dept)||'';ME.head=!!(me&&me.is_dept_head);ME.role=CTX.profile.role==='admin'?'hos':((me&&me.dd_role)||'requester');S.actor=ME.role;}
+async function loadMembers(){const{data,error}=await nexus.from('dd_members').select('*');if(error)throw error;MEMBERS=data||[];const me=MEMBERS.find(m=>m.user_id===CTX.profile.id);ME.dept=(me&&me.dept)||'';ME.head=!!(me&&me.is_dept_head);ME.role=CTX.profile.role==='admin'?'hos':(me&&me.dd_role&&me.dd_role!=='hos'?me.dd_role:'requester');S.actor=ME.role;}
 async function loadAll(){
  await loadMembers();
  const{data:kv,error:ke}=await nexus.from('dd_kv').select('*');if(ke)throw ke;
@@ -306,6 +309,8 @@ async function loadAll(){
  CFG_MISSING=!pub;
  if(isHos()&&(!pub||!priv)){S.settings=defaults().settings;S.settings.goLive=today();await saveCfgNow(true);CFG_MISSING=false;}
  else S.settings=Object.assign(defaults().settings,pub||{},priv||{});
+ EVV++;
+ if(isHos()&&!S.settings.evMig){const add=(role,code)=>{const kr=(S.settings.kras[role]||[]).find(k=>k.code===code);if(kr&&!kr.kpis.some(k=>k.src==='ev_ontime'))kr.kpis.push(K('ev_ontime',100));};add('dscm','A5');add('rbe','R4');add('brand','B1');S.settings.evMig=1;await saveCfgNow(true);}
  S.meas={};S.ovr={};S.snapshots={};
  kv.forEach(x=>{if(x.key.indexOf('meas:')===0)S.meas[x.key.slice(5)]=x.data;else if(x.key.indexOf('ovr:')===0){const role=x.key.slice(4);Object.keys(x.data||{}).forEach(m=>{(S.ovr[m]=S.ovr[m]||{})[role]=x.data[m];});}else if(x.key.indexOf('snap:')===0)S.snapshots[x.key.slice(5)]=x.data;});
  const rows=await fetchAll(()=>nexus.from('dd_items').select('*').order('id'));
@@ -336,7 +341,7 @@ function monthBounds(m){const[y,mm]=m.split('-').map(Number);const s=new Date(y,
 
 /* ===================== Scheduled jobs ===================== */
 function dueDates(j,m){const g=S.settings.goLive||'';const r=dueDatesRaw(j,m);return g?r.filter(d=>d>=g):r;}
-function dueDatesRaw(j,m){const[y,mm]=m.split('-').map(Number);const out=[];const last=new Date(y,mm,0).getDate();
+function dueDatesRaw(j,m){if(j.freq==='event')return(j.dates||[]).filter(x=>x.slice(0,7)===m);const[y,mm]=m.split('-').map(Number);const out=[];const last=new Date(y,mm,0).getDate();
  const fwd=d=>{let g=0;while(!isWork(d)&&g++<20)d.setDate(d.getDate()+1);return d;};
  if(j.freq==='daily'){for(let i=1;i<=last;i++){const d=new Date(y,mm-1,i);if(isWork(d))out.push(ymd(d));}return out;}
  if(j.freq==='weekly'){for(let i=1;i<=last;i++){const d=new Date(y,mm-1,i);if(d.getDay()===+j.dow){const s=fwd(new Date(d));if(s.getMonth()===mm-1)out.push(ymd(s));}}return out;}
@@ -349,7 +354,7 @@ function dueDatesRaw(j,m){const[y,mm]=m.split('-').map(Number);const out=[];cons
 const jKey=(j,d)=>j.id+'|'+d;
 function graceEnd(j,d){const g=+S.settings.grace[j.freq]||0;return g?ymd(addWorkDays(pDate(d),g)):d;}
 function jStat(j,d){const r=S.jobs[jKey(j,d)];const lim=graceEnd(j,d);if(r&&r.na)return'na';if(r&&r.doneAt)return r.doneAt.slice(0,10)<=lim?'ontime':'late';const t=today();if(t>lim)return'missed';if(d>t)return'upcoming';return d===t?'today':'due';}
-const activeJobs=role=>S.settings.jobs.filter(j=>j.role===role&&j.active!==false);
+const activeJobs=role=>allJobs().filter(j=>j.role===role&&j.active!==false);
 function schedStats(role,kra,m){const st={ontime:0,late:0,missed:0,na:0,open:0,total:0};activeJobs(role).filter(j=>!kra||j.kra===kra).forEach(j=>dueDates(j,m).forEach(d=>{const s=jStat(j,d);if(s==='upcoming')return;st.total++;if(s==='today'||s==='due')st.open++;else st[s]++;}));const n=st.ontime+st.late+st.missed;st.score=n?r1((st.ontime+st.late*S.settings.lateCredit/100)/n*100):null;st.judged=n;return st;}
 const jSym={ontime:'✓',late:'L',missed:'✗',na:'–',today:'•',due:'!',upcoming:''};
 
@@ -408,6 +413,8 @@ function metric(src,m,role,kra){
   case'brand_reviews':{const r=repOf('brand',m);return pct(r.reduce((a,d)=>a+(+d.reviewsReplied||0),0),r.reduce((a,d)=>a+(+d.reviewsNew||0),0));}
   case'awareness_change':{const c=S.meas[m];if(!c||c.awareness===''||c.awareness==null)return null;let p=m;for(let i=0;i<12;i++){p=prevMonth(p);const x=S.meas[p];if(x&&x.awareness!==''&&x.awareness!=null)return r1(+c.awareness-+x.awareness);}return null;}
   case'rep_dscm':case'rep_rbe':case'rep_brand':{let w=workDaysInMonth(m);const tt=today();if(tt.startsWith(m)&&isWork(new Date())&&!S.daily.some(x=>x.date===tt&&x.role===src.slice(4)))w--;return w?Math.min(100,pct(repOf(src.slice(4),m).length,w)):null;}
+  case'ev_ontime':{const st={ontime:0,late:0,missed:0};eventJobs().filter(j=>j.role===role&&(!kra||j.kra===kra)).forEach(j=>dueDates(j,m).forEach(d=>{const x=jStat(j,d);if(st[x]!=null)st[x]++;}));const n=st.ontime+st.late+st.missed;return n?r1((st.ontime+st.late*S.settings.lateCredit/100)/n*100):null;}
+  case'ev_ready':{const evs=(S.settings.events||[]).filter(e=>e.date&&e.status!=='cancelled'&&e.date.startsWith(m)&&e.date<=today());let n=0,ok=0;evs.forEach(e=>{const js=eventJobs().filter(j=>j.ev===e.id&&j.role===role&&j.off<=0);if(!js.length)return;n++;if(js.every(j=>{const r=S.jobs[jKey(j,j.dates[0])];return r&&(r.na||(r.doneAt&&r.doneAt.slice(0,10)<=e.date));}))ok++;});return pct(ok,n);}
   case'team_reviewed':{const r=[...repOf('rbe',m),...repOf('brand',m)];return pct(r.filter(x=>x.reviewed).length,r.length);}
   case'team_verified':{let n=0,ok=0;['rbe','brand'].forEach(role=>activeJobs(role).forEach(j=>dueDates(j,m).forEach(d=>{const r=S.jobs[jKey(j,d)];if(r&&r.doneAt){n++;if(r.verifiedAt&&wdBetween(pDT(r.doneAt),pDT(r.verifiedAt))<=2)ok++;}})));return pct(ok,n);}
  }
@@ -428,7 +435,7 @@ const bandPill=s=>{const b=band(s);return`<span class="band ${b.cls}">${esc(b.la
 
 /* ===================== Shell ===================== */
 /* ===================== Shell (role based) ===================== */
-const TABLBL={ov:'Overview',my:'My work',appr:'Approvals',chk:'Checklists',logs:'Requests & tickets',proj:'Projects',daily:'Daily reports',kra:'KRA scorecards',rep:'Reports',req:'Raise a request',myreq:'My requests',dept:'Department requests',guide:'How it works',adm:'Control panel'};
+const TABLBL={ov:'Overview',my:'My work',appr:'Approvals',chk:'Checklists',cal:'Event calendar',logs:'Requests & tickets',proj:'Projects',daily:'Daily reports',kra:'KRA scorecards',rep:'Reports',req:'Raise a request',myreq:'My requests',dept:'Department requests',guide:'How it works',adm:'Control panel'};
 function tabKeys(){const r=ME.role;let t;
  if(r==='hos')t=['ov','my','appr','chk','logs','proj','daily','kra','rep','req','myreq','guide','adm'];
  else if(r==='dscm')t=['my','chk','logs','proj','daily','kra','req','myreq','guide'];
@@ -447,7 +454,8 @@ function go(t){tab=t;if(t!=='req')reqDone=null;render();window.scrollTo(0,0);}
 function render(){header();nav();const keys=tabKeys();if(!keys.includes(tab))tab=keys[0];
  if(!READY){$('#view').innerHTML='<div class="card">Loading…</div>';return;}
  if(CFG_MISSING&&!isHos()){$('#view').innerHTML='<div class="card"><h2>Not set up yet</h2><p>The Digital Division Console has not been configured yet. Please ask the Head of Sales to open it once and then try again.</p></div>';return;}
- $('#view').innerHTML={ov:rOverview,my:rMy,appr:rApprovals,chk:rChk,logs:rLogs,proj:rProjects,daily:rDaily,kra:rKra,rep:rReports,req:rRaise,myreq:rMyReq,dept:rDept,guide:rGuide,adm:rAdmin}[tab]();}
+ if(EVOPEN&&$('#modal').style.display==='flex'&&!EVOPEN.isNew)evDrawTasks();
+ $('#view').innerHTML={ov:rOverview,my:rMy,appr:rApprovals,chk:rChk,cal:rCal,logs:rLogs,proj:rProjects,daily:rDaily,kra:rKra,rep:rReports,req:rRaise,myreq:rMyReq,dept:rDept,guide:rGuide,adm:rAdmin}[tab]();}
 function hbars(rows,max,suffix=''){max=max||Math.max(1,...rows.map(r=>r.v||0));return rows.map(r=>`<div class="hb${r.go?' clk':''}"${r.go?` onclick="${r.go}"`:''}><span>${esc(r.l)}</span><div class="t">${r.parts?r.parts.map(p=>`<i style="width:${(p.v||0)/max*100}%;background:${p.c}"></i>`).join(''):`<i style="width:${Math.min(100,Math.max(0,(r.v||0))/max*100)}%;background:${r.c||'var(--navy)'}"></i>`}</div><b style="text-align:right">${r.v==null?'—':r.v+suffix}</b></div>`).join('');}
 const visibleLogs=()=>ME.role==='rbe'?['DRL']:ME.role==='brand'?['BRA']:Object.keys(LOGS);
 const dailyRoles=()=>canSeeTeam()?['dscm','rbe','brand']:[ME.role];
@@ -456,7 +464,7 @@ const canExpedite=role=>S.actor==='hos'||(S.actor==='dscm'&&role!=='dscm');
 
 /* ===================== Overview ===================== */
 function awaitingVerify(role){const out=[];const m=thisMonth(),pm=prevMonth(m);activeJobs(role).forEach(j=>[pm,m].forEach(mm=>dueDates(j,mm).forEach(d=>{const r=S.jobs[jKey(j,d)];if(r&&r.doneAt&&!r.verifiedAt)out.push({j,d,r});})));return out;}
-function expeditedOpen(){const it=S.items.filter(i=>isOpen(i)&&i.expedite&&!i.expedite.cleared).map(i=>({kind:'item',i}));const js=[];Object.entries(S.jobs).forEach(([k,r])=>{if(r.expedite&&!r.doneAt&&!r.na){const[id,d]=k.split('|');const j=S.settings.jobs.find(x=>x.id===id);if(j)js.push({kind:'job',j,d,r});}});return[...it,...js];}
+function expeditedOpen(){const it=S.items.filter(i=>isOpen(i)&&i.expedite&&!i.expedite.cleared).map(i=>({kind:'item',i}));const js=[];Object.entries(S.jobs).forEach(([k,r])=>{if(r.expedite&&!r.doneAt&&!r.na){const[id,d]=k.split('|');const j=allJobs().find(x=>x.id===id);if(j)js.push({kind:'job',j,d,r});}});return[...it,...js];}
 function rOverview(){
  const m=thisMonth(),sc=scores(m),open=S.items.filter(isOpen),od=open.filter(isOverdue),sev=open.filter(i=>i.log==='STL'&&['S1','S2'].includes(i.type));
  const projs=S.items.filter(i=>i.isProject&&isOpen(i)),red=projs.filter(i=>rag(i)==='Red'),amb=projs.filter(i=>rag(i)==='Amber');
@@ -519,6 +527,8 @@ function kpiEvidence(src,m,role,kra){
  const note=t=>`<p class="small muted" style="margin:0 0 8px">${t}</p>`;
  const mm=x=>x==null||x===''?'—':x;
  switch(src){
+  case'ev_ontime':return note('Checklist tasks created automatically from the Event calendar for this KRA that fell due this month. Done on or before the due date = on time.')+drJobs(evJobsFor(role,m,kra));
+  case'ev_ready':{const evs=(S.settings.events||[]).filter(e=>e.date&&e.status!=='cancelled'&&e.date.startsWith(m)&&e.date<=today());return note('Events held this month: were all this person\'s pre-event tasks done by the event date?')+(evs.length?`<div class="tw"><table><tr><th>Event</th><th>Date</th><th>Pre-event tasks</th></tr>${evs.map(e=>{const js=eventJobs().filter(j=>j.ev===e.id&&j.role===role&&j.off<=0);const ok=js.filter(j=>{const r=S.jobs[jKey(j,j.dates[0])];return r&&(r.na||(r.doneAt&&r.doneAt.slice(0,10)<=e.date));}).length;return`<tr><td>${esc(evTitle(e))}</td><td>${fmtD(e.date)}</td><td>${js.length?ok+' of '+js.length+' done in time':'none for this role'}</td></tr>`;}).join('')}</table></div>`:'<div class="muted">No events held yet this month.</div>');}
   case'sched':return note('Counts every scheduled job of this KRA that fell due this month. Done on or before the grace date = on time.')+drJobs(jobsFor(role,m,kra));
   case'items_tat':{const done=itemsClosedForKra(role,kra,m),open=S.items.filter(i=>roleLogs(role).includes(i.log)&&kraOf(i)===kra&&isOpen(i));return note('Items of this KRA closed this month, and whether each closed within its deadline. Open items are not counted until they close.')+'<h4 style="margin:6px 0">Closed this month</h4>'+drItems(done,'TAT',tatX)+'<h4 style="margin:12px 0 6px">Still open (not counted yet)</h4>'+drItems(open);}
   case'uptime':{const crit=S.settings.systems.filter(s=>s.crit==='A').map(s=>s.name);const l=S.items.filter(i=>i.log==='STL'&&i.outage&&crit.includes(i.system));return note('Critical (A) systems: '+(crit.map(esc).join(', ')||'none set')+'. Uptime is working hours minus outage hours from tickets flagged as outage.')+drItems(l,'System',i=>esc(i.system||'—'));}
@@ -577,7 +587,7 @@ function jobLine(j,d,role,opts={}){const s=jStat(j,d),r=S.jobs[jKey(j,d)]||{};co
  else if(s==='na')act=`<span class="pill">N/A — ${esc(r.naReason||'')}</span>`;
  else{if(S.actor===role||S.actor==='hos')act=`<button class="btn sm ok" onclick="doJob('${k}')">Mark done</button> <button class="btn sm sec" onclick="naJob('${k}')">N/A</button>`;if(canExpedite(role)&&!r.expedite)act+=` <button class="btn sm danger" onclick="expediteJob('${k}')">Expedite</button>`;}
  const flag=s==='missed'?'<span class="pill p-red">missed — still do it</span>':s==='due'?'<span class="pill p-amber">due, grace running</span>':s==='today'?'<span class="pill p-navy">due today</span>':'';
- return`<div class="task ${r.expedite&&!r.doneAt?'exp':''}"><div class="t"><b>${esc(j.name)}</b> ${flag}${r.expedite&&!r.doneAt?` <span class="pill p-red">expedited: ${esc(r.expedite.note||'')}</span>`:''}<div class="small muted">${FREQ[j.freq]} · ${esc(j.kra)} · due ${fmtD(d)}${j.evidence?' · Evidence: '+esc(j.evidence):''}${r.note?' · Note: '+esc(r.note):''}${r.returned?' · <span class="warnline">Sent back: '+esc(r.returned)+'</span>':''}</div></div><div>${act}</div></div>`;}
+ return`<div class="task ${r.expedite&&!r.doneAt?'exp':''}"><div class="t"><b>${esc(j.name)}</b> ${flag}${r.expedite&&!r.doneAt?` <span class="pill p-red">expedited: ${esc(r.expedite.note||'')}</span>`:''}<div class="small muted">${j.freq==='event'?'Event task':FREQ[j.freq]} · ${esc(j.kra)} · due ${fmtD(d)}${j.evidence?' · Evidence: '+esc(j.evidence):''}${r.note?' · Note: '+esc(r.note):''}${r.returned?' · <span class="warnline">Sent back: '+esc(r.returned)+'</span>':''}</div></div><div>${act}</div></div>`;}
 function rMy(){
  const role=canSeeTeam()?(myRole||(S.actor==='hos'?'dscm':S.actor)):ME.role;const m=thisMonth(),t=today();
  let h=`<div class="row"><h2>My work</h2><span class="sp"></span><div class="subtabs" style="margin:0">${canSeeTeam()?['dscm','rbe','brand'].map(r=>`<button class="${role===r?'on':''}" onclick="myRole='${r}';render()">${ROLES[r]}</button>`).join(''):''}</div></div>
@@ -595,7 +605,7 @@ function rMy(){
  if(S.actor==='hos'&&role==='dscm'){const av=awaitingVerify('dscm');h+=`<div class="card" style="margin-top:14px"><h3>4. DSCM jobs waiting for your verification (${av.length})</h3>${av.length?av.slice(0,30).map(x=>jobLine(x.j,x.d,'dscm')).join(''):'<div class="muted">Nothing waiting.</div>'}</div>`;}
  return h;
 }
-const jobRole=k=>{const j=S.settings.jobs.find(x=>x.id===k.split('|')[0]);return j?j.role:null;};
+const jobRole=k=>{const j=allJobs().find(x=>x.id===k.split('|')[0]);return j?j.role:null;};
 async function putJob(k,data,msg){try{const role=jobRole(k);let res;
   if(JOBROWS[k])res=await nexus.from('dd_jobs').update({data}).eq('key',k).select().single();
   else res=await nexus.from('dd_jobs').insert({key:k,role,data}).select().single();
@@ -629,7 +639,7 @@ function rChk(){
  const kras=S.settings.kras[role]||[];
  h+=`<div class="card tw"><table class="grid31"><tr><th style="text-align:left">Job</th>${Array.from({length:last},(_,i)=>`<th>${i+1}</th>`).join('')}<th>On time</th></tr>`;
  kras.forEach(kr=>{const js=activeJobs(role).filter(j=>j.kra===kr.code);if(!js.length)return;const ks=schedStats(role,kr.code,m);h+=`<tr><td colspan="${last+2}" style="text-align:left;padding-top:10px"><b>${esc(kr.code)} ${esc(kr.name)}</b> <span class="small muted">— KRA job score ${ks.score??'—'}%</span></td></tr>`;
-  js.forEach(j=>{const dd=dueDates(j,m);const mine={ontime:0,late:0,missed:0};dd.forEach(d=>{const x=jStat(j,d);if(mine[x]!=null)mine[x]++;});const n=mine.ontime+mine.late+mine.missed;h+=`<tr><td class="jn">${esc(j.name)} <span class="small muted">${FREQ[j.freq]}</span></td>${Array.from({length:last},(_,i)=>{const d=`${m}-${pad(i+1)}`;if(!dd.includes(d))return'<td></td>';const x=jStat(j,d);const r=S.jobs[jKey(j,d)]||{};return`<td><span class="c c-${x}" title="${esc(d+' · '+x+(r.verifiedAt?' · verified':'')+(r.note?' · '+r.note:''))}" onclick="cell('${jKey(j,d)}','${x}','${role}')">${jSym[x]}${r.verifiedAt?'':''}</span></td>`;}).join('')}<td><b>${n?Math.round((mine.ontime+mine.late*S.settings.lateCredit/100)/n*100)+'%':'—'}</b></td></tr>`;});});
+  js.forEach(j=>{const dd=dueDates(j,m);const mine={ontime:0,late:0,missed:0};dd.forEach(d=>{const x=jStat(j,d);if(mine[x]!=null)mine[x]++;});const n=mine.ontime+mine.late+mine.missed;h+=`<tr><td class="jn">${esc(j.name)} <span class="small muted">${j.freq==='event'?'Event task':FREQ[j.freq]}</span></td>${Array.from({length:last},(_,i)=>{const d=`${m}-${pad(i+1)}`;if(!dd.includes(d))return'<td></td>';const x=jStat(j,d);const r=S.jobs[jKey(j,d)]||{};return`<td><span class="c c-${x}" title="${esc(d+' · '+x+(r.verifiedAt?' · verified':'')+(r.note?' · '+r.note:''))}" onclick="cell('${jKey(j,d)}','${x}','${role}')">${jSym[x]}${r.verifiedAt?'':''}</span></td>`;}).join('')}<td><b>${n?Math.round((mine.ontime+mine.late*S.settings.lateCredit/100)/n*100)+'%':'—'}</b></td></tr>`;});});
  h+=`</table></div>`;
  const s=schedStats(role,null,m);
  h+=`<div class="card" style="margin-top:14px"><b>${monthLabel(m)} so far:</b> ${s.ontime} on time · ${s.late} late · ${s.missed} missed · ${s.na} not applicable · ${s.open} open → <b>${s.score??'—'}%</b> scheduled-job score.</div>`;
@@ -827,7 +837,7 @@ function rGuide(){const W=S.settings.weights;return`<div class="guide"><h2>How t
 
 /* ===================== Control panel ===================== */
 function gp(path){return path.split('.').reduce((o,k)=>o?.[k],S);}
-function sp(path,val){const ks=path.split('.');let o=S;for(let i=0;i<ks.length-1;i++)o=o[ks[i]];o[ks[ks.length-1]]=val;save();}
+function sp(path,val){EVV++;const ks=path.split('.');let o=S;for(let i=0;i<ks.length-1;i++)o=o[ks[i]];o[ks[ks.length-1]]=val;save();}
 function onInp(el){let val=el.type==='checkbox'?el.checked:el.value;if(el.dataset.t==='n')val=val===''?0:+val;sp(el.dataset.p,val);toast('Saved');if(el.dataset.r)render();}
 const I=(p,t='text',w='',r=false)=>`<input data-p="${p}" ${t==='n'?'type="number" step="any" data-t="n"':'type="'+t+'"'} value="${esc(gp(p))}" ${w?`style="width:${w}"`:''} ${r?'data-r="1"':''} onchange="onInp(this)">`;
 const SEL=(p,opts,r=false)=>`<select data-p="${p}" ${r?'data-r="1"':''} onchange="onInp(this)">${opt(opts,gp(p))}</select>`;
@@ -838,11 +848,12 @@ function setList(path,txt){sp(path,txt.split('\n').map(s=>s.trim()).filter(Boole
 function toggleOff(d){const w=S.settings.weeklyOff;const i=w.indexOf(d);if(i>=0)w.splice(i,1);else w.push(d);save();render();}
 const kraCodes=role=>(S.settings.kras[role]||[]).map(k=>[k.code,k.code+' '+k.name]);
 function rAdmin(){
- if(!isHos())return'<div class="card">The Control panel is for the Head of Sales only.</div>';
- const secs=[['people','People & roles'],['jobs','Job register'],['kra','KRAs & KPIs'],['scoring','Weights & scoring'],['tat','TAT standards'],['stages','Pipeline stages'],['calendar','Working calendar'],['masters','Departments, systems, vendors'],['approval','Approval rules'],['data','Data']];
+ if(!isHos()||!CTX||CTX.profile.role!=='admin')return'<div class="card">The Control panel is for the Head of Sales only.</div>';
+ const secs=[['people','People & roles'],['jobs','Job register'],['events','Event calendar'],['kra','KRAs & KPIs'],['scoring','Weights & scoring'],['tat','TAT standards'],['stages','Pipeline stages'],['calendar','Working calendar'],['masters','Departments, systems, vendors'],['approval','Approval rules'],['data','Data']];
  let h=`<div class="row"><h2>Control panel</h2><span class="sp"></span></div><div class="subtabs">${secs.map(([k,l])=>`<button class="${admSec===k?'on':''}" onclick="admSec='${k}';render()">${l}</button>`).join('')}</div><div class="adm">`;
  const st=S.settings;
  if(admSec==='people')h+=adminPeople();
+ if(admSec==='events')h+=rCal();
  if(admSec==='jobs'){h+=`<div class="subtabs">${['dscm','rbe','brand'].map(r=>`<button class="${admJobRole===r?'on':''}" onclick="admJobRole='${r}';render()">${ROLES[r]} (${st.jobs.filter(j=>j.role===r).length})</button>`).join('')}</div><div class="card"><div class="row"><h3 style="margin:0">Scheduled jobs — ${ROLES[admJobRole]}</h3><span class="sp"></span><button class="btn sec" onclick="addRow('settings.jobs',J('${admJobRole}','${(st.kras[admJobRole][0]||{}).code||''}','New job','weekly'))">+ Job</button></div><p class="small muted">Weekly: pick the weekday. Monthly/quarterly "Day": a date (e.g. 18), L = last working day, W3 = 3rd working day. Quarterly "Month": 1st, 2nd or 3rd month of each quarter (Jan/Apr/Jul/Oct = 1st). Untick Active to pause a job without losing its history.</p><div class="tw"><table><tr><th>Job</th><th style="width:170px">KRA</th><th style="width:110px">Frequency</th><th style="width:80px">Weekday</th><th style="width:70px">Day</th><th style="width:70px">Q-month</th><th>Evidence expected</th><th style="width:50px">Active</th><th></th></tr>${st.jobs.map((j,i)=>j.role!==admJobRole?'':`<tr><td>${I(`settings.jobs.${i}.name`)}</td><td>${SEL(`settings.jobs.${i}.kra`,kraCodes(j.role))}</td><td>${SEL(`settings.jobs.${i}.freq`,Object.entries(FREQ),true)}</td><td>${j.freq==='weekly'?SEL(`settings.jobs.${i}.dow`,DOW.map((d,k)=>[k,d])):''}</td><td>${['monthly','quarterly'].includes(j.freq)?I(`settings.jobs.${i}.day`):''}</td><td>${j.freq==='quarterly'?SEL(`settings.jobs.${i}.qm`,[[1,'1st'],[2,'2nd'],[3,'3rd']]):''}</td><td>${I(`settings.jobs.${i}.evidence`)}</td><td>${CB(`settings.jobs.${i}.active`)}</td><td><button class="x" onclick="delRow('settings.jobs',${i})">✕</button></td></tr>`).join('')}</table></div></div>`;}
  if(admSec==='kra')['dscm','rbe','brand'].forEach(role=>{const ks=st.kras[role];const ws=ks.reduce((a,k)=>a+(+k.weight||0),0);const need=role==='dscm'?st.weights.A:100;h+=`<div class="card"><div class="row"><h3 style="margin:0">${role==='dscm'?'DSCM — Part A KRAs':ROLES[role]+' KRAs'}</h3><span class="sp"></span><span class="${ws===need?'small muted':'warnline'}">Weights total ${ws} / ${need}</span><button class="btn sec" onclick="addRow('settings.kras.${role}',KR('NEW','New KRA',0,[K('sched',100)]))">+ KRA</button></div>`;
   ks.forEach((kr,i)=>{const b=`settings.kras.${role}.${i}`;const nj=st.jobs.filter(j=>j.role===role&&j.kra===kr.code&&j.active!==false).length;const nt=Object.values(st.tat).flat().filter(t=>t.kra===kr.code).length;h+=`<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><div class="row"><label class="small">Code${I(b+'.code','text','70px',true)}</label><label class="small" style="flex:1">KRA name${I(b+'.name','text','100%')}</label><label class="small">Weight${I(b+'.weight','n','80px',true)}</label><button class="x" onclick="delRow('settings.kras.${role}',${i})">✕</button></div><div class="small muted">Feeds from ${nj} scheduled job(s) and ${nt} request type(s).</div>
@@ -1012,6 +1023,169 @@ function adminApproval(){const st=S.settings;
  ${['DEV','CMP','DRL','BRA'].map(l=>`<tr><td>${esc(LOGS[l].name)}</td><td>${SEL('settings.approval.'+l,[['hos','Head of Sales must approve'],['auto','Goes straight in (no approval)']],true)}</td></tr>`).join('')}</table>
  <p style="margin-top:12px"><label class="row" style="gap:8px">${CB('settings.deptApproval')} <span>Department head approves first, for staff in departments that have a head</span></label></p></div>`;}
 function adminData(){return`<div class="card"><h3>Data</h3><p class="small">All Digital Division data is stored securely in Nexus — no backup file is needed. You can still export a copy.</p><div class="row"><button class="btn gold" onclick="exportJson()">Export everything (.json)</button><button class="btn sec" onclick="exportCsv()">Export logs (.csv)</button></div><p class="small muted">${S.allItems.length} requests & tickets · ${Object.keys(S.jobs).length} job entries · ${S.daily.length} daily reports</p></div>`;}
+
+/* ===================== Event calendar ===================== */
+/* The Head of Sales issues the calendar: pre-fixed events and Investor Awareness Programme (IAP) slots.
+   A slot may be issued with only a date; its name and number are filled in later when finalised.
+   Every dated event automatically produces a checklist for DSCM / RBE / Brand Manager from its event type.
+   These tasks flow into My work, Checklists, the scheduled-job score and the KRA / KPI scorecards. */
+let EVV=0,EVC={sig:'',jobs:[]},calMonth=thisMonth(),calSub='cal',EVOPEN=null;
+const EVST={tentative:'Slot fixed · name & number pending',confirmed:'Finalised',done:'Completed',cancelled:'Cancelled'};
+const EVKIND={iap:'Investor awareness',fixed:'Pre-fixed event',fest:'Festival / occasion',other:'Other'};
+const EVKCOL={iap:'#D4AF37',fixed:'#0E2A47',fest:'#1F6F4A',other:'#6B7785'};
+function defaultEvTemplates(){
+ const T=(role,kra,off,name,evidence)=>({id:'',role,kra,off,name,evidence:evidence||''});
+ const mk=(id,name,short,prefix,kind,tasks)=>({id,name,short,prefix,kind,tasks:tasks.map((t,i)=>Object.assign(t,{id:'t'+(i+1)}))});
+ return[
+  mk('iap','Investor Awareness Programme (IAP)','IAP','IAP','iap',[
+   T('dscm','A5',-14,'Confirm venue, registration page and attendee tracking sheet','Venue confirmation and tracking sheet link'),
+   T('rbe','R4',-10,'Invite creative and invite message (WhatsApp / email) ready','Invite files saved in the library'),
+   T('rbe','R6',-8,'Compliance check of invite, presentation and handouts','Compliance pre-check noted'),
+   T('dscm','A5',-7,'Registration page live and invites sent','Registration link and send report'),
+   T('brand','B3',-5,'Local media intimation / press note sent','Press note and recipient list'),
+   T('rbe','R4',-3,'Event collateral delivered (standee, presentation, handouts, feedback form)','Delivered files by request ID'),
+   T('dscm','A5',-1,'Reminder to registered attendees; attendance sheet and system check','Reminder sent; sheet ready'),
+   T('brand','B1',0,'Photo / video coverage done and brand guidelines followed at the event','Coverage files'),
+   T('rbe','R2',1,'Event highlights post published','Post link'),
+   T('rbe','R4',3,'Photos, attendee list and feedback handed to Sales','Hand-over note'),
+   T('dscm','A5',5,'Event outcome report: registrations, attendance, leads','Outcome report')]),
+  mk('fixed','Pre-fixed organisation event','Event','EV','fixed',[
+   T('dscm','A5',-30,'Event plan, budget and responsibilities approved','Approved plan'),
+   T('brand','B1',-21,'Brand look, theme and signage approved','Approved brand pack'),
+   T('rbe','R4',-14,'Save-the-date and invite designs ready','Design files'),
+   T('rbe','R6',-10,'Compliance check of all event content','Compliance pre-check noted'),
+   T('dscm','A5',-7,'RSVP / registration system ready and tested','Test result'),
+   T('rbe','R4',-5,'Event collateral delivered','Delivered files by request ID'),
+   T('brand','B3',-5,'Press note / media invitation sent','Press note'),
+   T('dscm','A5',-1,'Final technology rehearsal and checklist walk-through','Rehearsal note'),
+   T('brand','B1',0,'Event coverage: photos, video and live social updates','Coverage files'),
+   T('rbe','R2',1,'Highlights post and thank-you creative published','Post link'),
+   T('brand','B3',2,'Post-event press release','Press release'),
+   T('dscm','A5',7,'Event outcome report to Head of Sales','Outcome report')]),
+  mk('fest','Festival / occasion greeting','Festival','FS','fest',[
+   T('rbe','R1',-5,'Greeting creative drafted','Draft file'),
+   T('brand','B1',-4,'Brand check of the creative','Brand check noted'),
+   T('rbe','R6',-3,'Compliance check of the creative and caption','Compliance pre-check noted'),
+   T('rbe','R2',-1,'Post scheduled on all channels','Schedule screenshot'),
+   T('rbe','R2',0,'Greeting published and replies handled','Post link')]),
+  mk('other','Other event / activity','Activity','AC','other',[
+   T('dscm','A5',-7,'Plan and requirements confirmed','Plan note'),
+   T('rbe','R4',-3,'Collateral delivered','Delivered files by request ID'),
+   T('dscm','A5',3,'Outcome report','Outcome report')])
+ ];
+}
+const evTpl=id=>(S.settings.evTemplates||[]).find(t=>t.id===id);
+const evName=e=>(e.name||'').trim();
+const evTitle=e=>{const t=evTpl(e.tpl);return evName(e)||((t?(t.short||t.name):'Event')+(e.no?' '+e.no:'')+' (name to be finalised)');};
+function evTaskDate(e,off){const d=pDate(e.date);d.setDate(d.getDate()+off);const step=off<=0?-1:1;let g=0;while(!isWork(d)&&g++<20)d.setDate(d.getDate()+step);return ymd(d);}
+function eventJobs(){
+ const sig=EVV+'|'+(S.settings.weeklyOff||[]).join()+'|'+(S.settings.holidays||[]).length+'|'+(S.settings.events||[]).length;
+ if(EVC.sig===sig)return EVC.jobs;
+ const out=[];
+ (S.settings.events||[]).forEach(e=>{if(!e.date||e.status==='cancelled')return;const t=evTpl(e.tpl);if(!t)return;
+  /* Events issued late: a task whose date has already passed when the event was issued is moved to the next working day after issue (never later than the event itself). If the event had already happened when it was issued, its pre-event tasks are not created. */
+  const iss=e.issued||'';const issDue=iss?ymd(addWorkDays(pDate(iss),1)):'';
+  (t.tasks||[]).forEach(k=>{const off=+k.off||0;let d=evTaskDate(e,off),late=false;
+   if(iss&&d<=iss){if(off<=0&&e.date<=iss)return;if(off<=0){d=issDue<e.date?issDue:e.date;}else d=issDue>d?issDue:d;late=true;}
+   out.push({id:'ev'+e.id+'_'+k.id,role:k.role,kra:k.kra,name:k.name+' · '+evTitle(e),freq:'event',evidence:k.evidence||'',active:true,dates:[d],ev:e.id,off,tname:k.name,late});});});
+ EVC={sig,jobs:out};return out;
+}
+const allJobs=()=>S.settings.jobs.concat(eventJobs());
+function evProg(e){const gl=S.settings.goLive||'';const js=eventJobs().filter(j=>j.ev===e.id&&(!gl||j.dates[0]>=gl));let done=0,missed=0,na=0,open=0;js.forEach(j=>{const s=jStat(j,j.dates[0]);if(s==='ontime'||s==='late')done++;else if(s==='na')na++;else if(s==='missed')missed++;else open++;});return{total:js.length-na,done,missed,open,js};}
+function evProgPill(e){if(!e.date)return'<span class="pill">no date yet</span>';const p=evProg(e);if(!p.total)return'<span class="pill">no tasks</span>';const c=p.done===p.total?'p-green':p.missed?'p-red':'p-amber';return`<span class="pill ${c}">${p.done}/${p.total} done${p.missed?' · '+p.missed+' missed':''}</span>`;}
+function evJobsFor(role,m,kra){const out=[];eventJobs().filter(j=>j.role===role&&(!kra||j.kra===kra)).forEach(j=>dueDates(j,m).forEach(d=>{const s=jStat(j,d);if(s==='upcoming')return;out.push({j,d,s});}));const o={missed:0,due:1,today:2,late:3,ontime:4,na:5,upcoming:6};return out.sort((a,b)=>o[a.s]-o[b.s]||a.d.localeCompare(b.d));}
+function evNextNo(tplId){const t=evTpl(tplId);if(!t)return'';const y=new Date().getFullYear();let mx=0;(S.settings.events||[]).forEach(e=>{if(e.tpl!==tplId||!e.no)return;const m=String(e.no).match(/(\d+)\s*$/);if(m&&String(e.no).indexOf(String(y))>=0)mx=Math.max(mx,+m[1]);});return (t.prefix||'EV')+'-'+y+'-'+pad(mx+1);}
+const evSorted=()=>(S.settings.events||[]).slice().sort((a,b)=>(a.date||a.month+'-99').localeCompare(b.date||b.month+'-99'));
+const evMonthOf=e=>(e.date||e.month||'').slice(0,7);
+
+function calGrid(m,evs){
+ const[y,mm]=m.split('-').map(Number);const first=new Date(y,mm-1,1),sd=(first.getDay()+6)%7,days=new Date(y,mm,0).getDate();let h='<div class="calg">'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="cdh">${d}</div>`).join('');
+ for(let i=0;i<sd;i++)h+='<div class="cd off"></div>';
+ for(let d=1;d<=days;d++){const ds=`${m}-${pad(d)}`;const dt=new Date(y,mm-1,d);const es=evs.filter(e=>e.date===ds&&e.status!=='cancelled');const hol=!isWork(dt);
+  h+=`<div class="cd${hol?' hol':''}${ds===today()?' tod':''}"><div class="dn">${d}</div>${es.map(e=>`<div class="evchip${evName(e)?'':' tbc'}" style="background:${EVKCOL[(evTpl(e.tpl)||{}).kind]||'#6B7785'}" onclick="evOpen('${e.id}')" title="${esc(evTitle(e))}">${esc(evTitle(e))}</div>`).join('')}</div>`;}
+ return h+'</div>';
+}
+function rCal(){
+ if(!isHos())return'<div class="card">The Event calendar is part of the Control panel and is for the Head of Sales only.</div>';
+ const hos=isHos();const m=calMonth;const all=evSorted();const evs=all.filter(e=>evMonthOf(e)===m);
+ let h=`<div class="row"><h3 style="margin:0">Event calendar</h3><span class="sp"></span><input type="month" value="${m}" onchange="calMonth=this.value;render()">${hos?`<button class="btn gold" onclick="evNew()">+ Add event</button><button class="btn sec" onclick="evImportOpen()">Paste several</button>`:''}</div>
+ <div class="subtabs"><button class="${calSub==='cal'?'on':''}" onclick="calSub='cal';render()">Calendar</button>${hos?`<button class="${calSub==='types'?'on':''}" onclick="calSub='types';render()">Event types & auto-checklists</button>`:''}</div>`;
+ if(calSub==='types'&&hos)return h+rEvTypes();
+ h+=`<p class="small muted">${hos?'Issue the calendar here: add every pre-fixed event and every Investor Awareness slot with its date. A slot can be issued with the name and number still pending and finalised later. ':'The calendar issued by the Head of Sales. '}As soon as an event has a date, its checklist is created automatically for the Digital Division, with due dates counted from the event date. The tasks appear in <b>My work</b> and <b>Checklists</b> and feed the KRA scores.</p>`;
+ const n=evs.filter(e=>e.status!=='cancelled');const pend=n.filter(e=>!evName(e)&&e.status!=='done').length;
+ const jobsM=eventJobs().flatMap(j=>dueDates(j,m).map(d=>({j,d,s:jStat(j,d)})));const judged=jobsM.filter(x=>['ontime','late','missed'].includes(x.s));
+ const sc=judged.length?r1((judged.filter(x=>x.s==='ontime').length+judged.filter(x=>x.s==='late').length*S.settings.lateCredit/100)/judged.length*100):null;
+ h+=`<div class="grid g5" style="margin-bottom:12px"><div class="card stat"><div class="n">${n.length}</div><div class="l">events in ${monthLabel(m)}</div></div><div class="card stat ${pend?'warn':''}"><div class="n">${pend}</div><div class="l">still need name / number</div></div><div class="card stat"><div class="n">${jobsM.length}</div><div class="l">event tasks due this month</div></div><div class="card stat"><div class="n">${sc==null?'—':sc+'%'}</div><div class="l">event tasks on time so far</div></div></div>`;
+ h+=`<div class="card">${calGrid(m,evs)}<div class="small muted" style="margin-top:6px">${Object.entries(EVKIND).map(([k,l])=>`<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${EVKCOL[k]};margin:0 4px 0 10px"></span>${l}`).join('')} · dashed chip = name still to be finalised · shaded days are non-working</div></div>`;
+ h+=`<div class="card tw" style="margin-top:12px"><table><tr><th>Date</th><th>Type</th><th>Event</th><th>No.</th><th>City / venue</th><th>Status</th><th>Checklist</th><th></th></tr>${evs.length?evs.map(e=>{const t=evTpl(e.tpl)||{};return`<tr class="${e.status==='cancelled'?'muted':''}"><td>${e.date?fmtD(e.date):'<span class="pill p-amber">date pending</span>'}</td><td>${esc(t.short||t.name||'?')}</td><td class="click" onclick="evOpen('${e.id}')"><b>${esc(evTitle(e))}</b></td><td>${esc(e.no||'—')}</td><td>${esc(e.city||'—')}</td><td><span class="pill ${e.status==='confirmed'?'p-green':e.status==='done'?'p-navy':e.status==='cancelled'?'p-red':'p-amber'}">${esc(EVST[e.status]||e.status)}</span></td><td>${e.status==='cancelled'?'—':evProgPill(e)}</td><td><button class="btn sm sec" onclick="evOpen('${e.id}')">${hos?'Open / finalise':'View tasks'}</button></td></tr>`;}).join(''):`<tr><td colspan="8" class="muted">No events issued for ${monthLabel(m)} yet.</td></tr>`}</table></div>`;
+ return h;
+}
+function evNew(){if(!isHos())return;evEdit({id:uid(),tpl:(S.settings.evTemplates[0]||{}).id,date:'',month:calMonth,name:'',no:'',city:'',expected:'',status:'tentative',note:''},true);}
+function evOpen(id){if(!isHos())return;const e=(S.settings.events||[]).find(x=>x.id===id);if(e)evEdit(e,false);}
+function evEdit(e,isNew){
+ EVOPEN={id:e.id,isNew,orig:JSON.stringify(e)};editing={ev:1};const hos=isHos();const ro=hos?'':'disabled';const t=evTpl(e.tpl)||{};
+ let h=`<div class="row"><h2 style="margin:0">${isNew?'Add event':esc(evTitle(e))}</h2><span class="sp"></span><button class="btn sec" onclick="closeModal()">Close</button></div>
+ <div class="form" style="margin-top:10px">
+ <label>Event type<select id="ev_tpl" ${ro} onchange="evTplChange()">${opt((S.settings.evTemplates||[]).map(x=>[x.id,x.name]),e.tpl)}</select></label>
+ <label>Event date<input type="date" id="ev_date" ${ro} value="${esc(e.date||'')}"></label>
+ <label>Event name <span class="small muted">(leave empty until decided)</span><input id="ev_name" ${ro} value="${esc(e.name||'')}" placeholder="To be finalised"></label>
+ <label>Event number <span class="small muted">(e.g. IAP-2026-07)</span><span class="row" style="gap:6px;flex-wrap:nowrap"><input id="ev_no" ${ro} value="${esc(e.no||'')}" style="flex:1">${hos?'<button class="btn sm sec" type="button" onclick="document.getElementById(\'ev_no\').value=evNextNo(document.getElementById(\'ev_tpl\').value)">Suggest next</button>':''}</span></label>
+ <label>City / venue<input id="ev_city" ${ro} value="${esc(e.city||'')}"></label>
+ <label>Expected attendees<input type="number" min="0" id="ev_exp" ${ro} value="${esc(e.expected||'')}"></label>
+ <label>Month <span class="small muted">(only if the date is not fixed yet)</span><input type="month" id="ev_month" ${ro} value="${esc(e.month||'')}"></label>
+ <label>Status<select id="ev_status" ${ro}>${opt(Object.entries(EVST),e.status)}</select></label>
+ <label class="full">Notes<textarea id="ev_note" ${ro}>${esc(e.note||'')}</textarea></label></div>`;
+ if(hos)h+=`<div class="row" style="margin-top:12px"><button class="btn gold" onclick="evSave()">Save</button>${!isNew&&e.status==='tentative'?'<button class="btn ok" onclick="evFinalise()">Finalise (needs name)</button>':''}<span class="sp"></span>${!isNew?'<button class="btn danger" onclick="evDelete()">Delete event</button>':''}</div>`;
+ h+=`<div id="evtasks"></div>`;
+ $('#mbox').innerHTML=h;$('#modal').style.display='flex';$('#modal').scrollTop=0;evDrawTasks();
+}
+function evTplChange(){const id=v('ev_tpl');EVOPEN.tplPreview=id;evDrawTasks(true);}
+function evDrawTasks(preview){
+ const box=document.getElementById('evtasks');if(!box||!EVOPEN)return;const e=(S.settings.events||[]).find(x=>x.id===EVOPEN.id);const tplId=preview?v('ev_tpl'):(e?e.tpl:v('ev_tpl'));const t=evTpl(tplId);const date=preview?v('ev_date'):(e?e.date:'');
+ if(!t){box.innerHTML='';return;}
+ let h=`<h3 style="margin:18px 0 4px">Auto-set checklist — ${esc(t.name)}</h3>`;
+ if(!date){box.innerHTML=h+'<p class="small muted">Set the event date and save: the checklist, due dates and KRA links below are created automatically.</p>'+evTaskPreview(t,null);return;}
+ if(preview||!e){box.innerHTML=h+'<p class="small muted">Preview — save to create these tasks.</p>'+evTaskPreview(t,date);return;}
+ const p=evProg(e);const byK={};p.js.forEach(j=>{const k=j.role+' '+j.kra;byK[k]=(byK[k]||0)+1;});
+ h+=`<p class="small muted">Feeds scorecards: ${Object.entries(byK).map(([k,n])=>`<b>${esc(k.split(' ')[1])}</b> (${esc(ROLES[k.split(' ')[0]]||'')}, ${n} task${n>1?'s':''})`).join(' · ')||'—'}. Each tick counts in the scheduled-job score and the event KPI of that KRA.</p>`;
+ h+=p.js.slice().sort((a,b)=>a.dates[0].localeCompare(b.dates[0])).map(j=>`<div style="margin-bottom:2px"><span class="small muted">${esc(ROLES[j.role])} · ${j.off<0?Math.abs(j.off)+' day(s) before':j.off>0?j.off+' day(s) after':'on event day'}</span></div>`+jobLine(Object.assign({},j,{name:j.tname+(j.late?' (catch-up: event issued after the usual date)':'')}),j.dates[0],j.role)).join('');
+ box.innerHTML=h;
+}
+function evTaskPreview(t,date){return`<div class="tw"><table><tr><th>When</th><th>Who</th><th>KRA</th><th>Task</th></tr>${(t.tasks||[]).slice().sort((a,b)=>a.off-b.off).map(k=>`<tr><td>${date?fmtD(evTaskDate({date},+k.off)):(k.off<0?Math.abs(k.off)+' d before':k.off>0?k.off+' d after':'event day')}</td><td>${esc(ROLES[k.role]||k.role)}</td><td>${esc(k.kra)}</td><td>${esc(k.name)}</td></tr>`).join('')}</table></div>`;}
+function evCollect(){const e={id:EVOPEN.id,tpl:v('ev_tpl'),date:v('ev_date')||'',month:v('ev_month')||'',name:(v('ev_name')||'').trim(),no:(v('ev_no')||'').trim(),city:(v('ev_city')||'').trim(),expected:v('ev_exp')||'',status:v('ev_status'),note:v('ev_note')||''};if(e.date)e.month=e.date.slice(0,7);const o=(S.settings.events||[]).find(x=>x.id===e.id);if(o&&o.issued)e.issued=o.issued;return e;}
+function evPersist(e){const L=S.settings.events=S.settings.events||[];if(e.date&&!e.issued)e.issued=today();const i=L.findIndex(x=>x.id===e.id);if(i>=0)L[i]=e;else L.push(e);EVV++;save();}
+function evSave(){if(!isHos())return;
+ const e=evCollect();if(!e.tpl){alert('Pick an event type.');return;}if(!e.date&&!e.month){alert('Enter the event date, or at least the month.');return;}
+ const old=(S.settings.events||[]).find(x=>x.id===e.id);
+ if(old&&old.date&&e.date!==old.date&&Object.keys(S.jobs).some(k=>k.indexOf('ev'+e.id+'_')===0)&&!confirm('The date is changing. Tasks of this event that were already ticked are tied to the old dates and will need ticking again. Continue?'))return;
+ if(e.status==='confirmed'&&!e.name){alert('Enter the event name before marking it Finalised.');return;}
+ if(e.name&&e.status==='tentative')e.status='confirmed';
+ evPersist(e);toast('Saved');closeModal();render();
+}
+function evFinalise(){if(!isHos())return;const e=evCollect();if(!e.name){alert('Enter the event name first. The number can be filled with "Suggest next".');return;}if(!e.no&&confirm('No event number yet. Fill the suggested next number?'))e.no=evNextNo(e.tpl);e.status='confirmed';evPersist(e);toast('Event finalised');closeModal();render();}
+function evDelete(){if(!isHos())return;const e=(S.settings.events||[]).find(x=>x.id===EVOPEN.id);if(!e||!confirm('Delete this event and its auto-checklist? Ticks already made stay in the history but no longer count. To keep the record, set the status to Cancelled instead.'))return;S.settings.events=S.settings.events.filter(x=>x.id!==e.id);EVV++;save();closeModal();render();}
+function evImportOpen(){if(!isHos())return;editing={ev:1};EVOPEN=null;$('#mbox').innerHTML=`<div class="row"><h2 style="margin:0">Paste several events</h2><span class="sp"></span><button class="btn sec" onclick="closeModal()">Close</button></div><p class="small muted">One event per line: <b>date | type | name | number | city</b>. Date as 2026-12-14 or 14-12-2026. Type is the short name (${(S.settings.evTemplates||[]).map(t=>esc(t.short||t.name)).join(', ')}). Name, number and city may be left empty and filled later. Example:<br><code>14-12-2026 | IAP | | | Bhilai</code><br><code>25-12-2026 | Event | Annual Day | EV-2026-03 | Raipur</code></p><textarea id="ev_paste" style="width:100%;height:180px" placeholder="14-12-2026 | IAP | | | Bhilai"></textarea><div class="row" style="margin-top:10px"><button class="btn gold" onclick="evImport()">Add these events</button></div>`;$('#modal').style.display='flex';}
+function evParseDate(s){s=(s||'').trim();let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);if(m)return`${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/);if(m){const y=m[3].length===2?'20'+m[3]:m[3];return`${y}-${pad(+m[2])}-${pad(+m[1])}`;}return'';}
+function evImport(){if(!isHos())return;
+ const lines=(v('ev_paste')||'').split('\n').map(s=>s.trim()).filter(Boolean);const bad=[];let n=0;const T=S.settings.evTemplates||[];
+ lines.forEach((ln,i)=>{const c=ln.split(/\s*\|\s*|\t/);const date=evParseDate(c[0]);const key=(c[1]||'').toLowerCase();const t=T.find(x=>x.id===key||(x.short||'').toLowerCase()===key||x.name.toLowerCase().indexOf(key)===0&&key)||T[0];
+  if(!date||!t){bad.push(i+1);return;}
+  const e={id:uid(),issued:today(),tpl:t.id,date,month:date.slice(0,7),name:(c[2]||'').trim(),no:(c[3]||'').trim(),city:(c[4]||'').trim(),expected:'',status:(c[2]||'').trim()?'confirmed':'tentative',note:''};
+  (S.settings.events=S.settings.events||[]).push(e);n++;});
+ if(n){EVV++;save();}
+ if(bad.length){alert(n+' event(s) added. Lines not understood (check the date): '+bad.join(', '));}
+ closeModal();render();toast(n+' event(s) added');
+}
+/* ---------- Event types & auto-checklists (Head of Sales) ---------- */
+function rEvTypes(){
+ const T=S.settings.evTemplates;const roles=[['dscm',ROLES.dscm],['rbe',ROLES.rbe],['brand',ROLES.brand]];
+ let h=`<p class="small muted">Each event type carries the checklist that is created for every event of that type. <b>Days</b>: negative = before the event, 0 = event day, positive = after (due dates falling on a non-working day move to the nearest working day). Each task is linked to a KRA, so it counts in that KRA's scheduled-job score and its "Event tasks done on time" KPI. Changes apply to all events of that type, including existing ones.</p><div class="row"><span class="sp"></span><button class="btn sec" onclick="addRow('settings.evTemplates',{id:'t'+uid(),name:'New event type',short:'New',prefix:'NE',kind:'other',tasks:[]})">+ Event type</button></div>`;
+ T.forEach((t,i)=>{const b=`settings.evTemplates.${i}`;const used=(S.settings.events||[]).filter(e=>e.tpl===t.id).length;
+  h+=`<div class="card" style="margin-top:12px"><div class="row"><label class="small" style="flex:1">Event type name${I(b+'.name','text','100%')}</label><label class="small">Short name${I(b+'.short','text','100px')}</label><label class="small">Number prefix${I(b+'.prefix','text','80px')}</label><label class="small">Colour group${SEL(b+'.kind',Object.entries(EVKIND))}</label><span class="small muted">${used} event(s)</span>${used?'':`<button class="x" onclick="delRow('settings.evTemplates',${i})">✕</button>`}</div>
+  <div class="tw"><table><tr><th style="width:150px">Who</th><th style="width:210px">KRA</th><th style="width:80px">Days</th><th>Task</th><th>Evidence expected</th><th style="width:30px"></th></tr>${(t.tasks||[]).map((k,j)=>{const p=b+'.tasks.'+j;return`<tr><td>${SEL(p+'.role',roles,true)}</td><td>${SEL(p+'.kra',kraCodes(k.role),true)}</td><td>${I(p+'.off','n','70px')}</td><td>${I(p+'.name','text','100%')}</td><td>${I(p+'.evidence','text','100%')}</td><td><button class="x" onclick="delRow('${b}.tasks',${j})">✕</button></td></tr>`;}).join('')}</table></div>
+  <button class="btn sm sec" style="margin-top:6px" onclick="addRow('${b}.tasks',{id:'t'+uid(),role:'rbe',kra:'${((S.settings.kras.rbe||[])[0]||{}).code||''}',off:-3,name:'New task',evidence:''})">+ Task</button></div>`;});
+ return h;
+}
 
 /* ===================== Start-up ===================== */
 async function boot(){
