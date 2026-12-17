@@ -849,11 +849,12 @@ function toggleOff(d){const w=S.settings.weeklyOff;const i=w.indexOf(d);if(i>=0)
 const kraCodes=role=>(S.settings.kras[role]||[]).map(k=>[k.code,k.code+' '+k.name]);
 function rAdmin(){
  if(!isHos()||!CTX||CTX.profile.role!=='admin')return'<div class="card">The Control panel is for the Head of Sales only.</div>';
- const secs=[['people','People & roles'],['jobs','Job register'],['events','Event calendar'],['kra','KRAs & KPIs'],['scoring','Weights & scoring'],['tat','TAT standards'],['stages','Pipeline stages'],['calendar','Working calendar'],['masters','Departments, systems, vendors'],['approval','Approval rules'],['data','Data']];
+ const secs=[['people','People & roles'],['quick','Quick-add jobs'],['jobs','Job register'],['events','Event calendar'],['kra','KRAs & KPIs'],['scoring','Weights & scoring'],['tat','TAT standards'],['stages','Pipeline stages'],['calendar','Working calendar'],['masters','Departments, systems, vendors'],['approval','Approval rules'],['data','Data']];
  let h=`<div class="row"><h2>Control panel</h2><span class="sp"></span></div><div class="subtabs">${secs.map(([k,l])=>`<button class="${admSec===k?'on':''}" onclick="admSec='${k}';render()">${l}</button>`).join('')}</div><div class="adm">`;
  const st=S.settings;
  if(admSec==='people')h+=adminPeople();
  if(admSec==='events')h+=rCal();
+ if(admSec==='quick')h+=rQuick();
  if(admSec==='jobs'){h+=`<div class="subtabs">${['dscm','rbe','brand'].map(r=>`<button class="${admJobRole===r?'on':''}" onclick="admJobRole='${r}';render()">${ROLES[r]} (${st.jobs.filter(j=>j.role===r).length})</button>`).join('')}</div><div class="card"><div class="row"><h3 style="margin:0">Scheduled jobs — ${ROLES[admJobRole]}</h3><span class="sp"></span><button class="btn sec" onclick="addRow('settings.jobs',J('${admJobRole}','${(st.kras[admJobRole][0]||{}).code||''}','New job','weekly'))">+ Job</button></div><p class="small muted">Weekly: pick the weekday. Monthly/quarterly "Day": a date (e.g. 18), L = last working day, W3 = 3rd working day. Quarterly "Month": 1st, 2nd or 3rd month of each quarter (Jan/Apr/Jul/Oct = 1st). Untick Active to pause a job without losing its history.</p><div class="tw"><table><tr><th>Job</th><th style="width:170px">KRA</th><th style="width:110px">Frequency</th><th style="width:80px">Weekday</th><th style="width:70px">Day</th><th style="width:70px">Q-month</th><th>Evidence expected</th><th style="width:50px">Active</th><th></th></tr>${st.jobs.map((j,i)=>j.role!==admJobRole?'':`<tr><td>${I(`settings.jobs.${i}.name`)}</td><td>${SEL(`settings.jobs.${i}.kra`,kraCodes(j.role))}</td><td>${SEL(`settings.jobs.${i}.freq`,Object.entries(FREQ),true)}</td><td>${j.freq==='weekly'?SEL(`settings.jobs.${i}.dow`,DOW.map((d,k)=>[k,d])):''}</td><td>${['monthly','quarterly'].includes(j.freq)?I(`settings.jobs.${i}.day`):''}</td><td>${j.freq==='quarterly'?SEL(`settings.jobs.${i}.qm`,[[1,'1st'],[2,'2nd'],[3,'3rd']]):''}</td><td>${I(`settings.jobs.${i}.evidence`)}</td><td>${CB(`settings.jobs.${i}.active`)}</td><td><button class="x" onclick="delRow('settings.jobs',${i})">✕</button></td></tr>`).join('')}</table></div></div>`;}
  if(admSec==='kra')['dscm','rbe','brand'].forEach(role=>{const ks=st.kras[role];const ws=ks.reduce((a,k)=>a+(+k.weight||0),0);const need=role==='dscm'?st.weights.A:100;h+=`<div class="card"><div class="row"><h3 style="margin:0">${role==='dscm'?'DSCM — Part A KRAs':ROLES[role]+' KRAs'}</h3><span class="sp"></span><span class="${ws===need?'small muted':'warnline'}">Weights total ${ws} / ${need}</span><button class="btn sec" onclick="addRow('settings.kras.${role}',KR('NEW','New KRA',0,[K('sched',100)]))">+ KRA</button></div>`;
   ks.forEach((kr,i)=>{const b=`settings.kras.${role}.${i}`;const nj=st.jobs.filter(j=>j.role===role&&j.kra===kr.code&&j.active!==false).length;const nt=Object.values(st.tat).flat().filter(t=>t.kra===kr.code).length;h+=`<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><div class="row"><label class="small">Code${I(b+'.code','text','70px',true)}</label><label class="small" style="flex:1">KRA name${I(b+'.name','text','100%')}</label><label class="small">Weight${I(b+'.weight','n','80px',true)}</label><button class="x" onclick="delRow('settings.kras.${role}',${i})">✕</button></div><div class="small muted">Feeds from ${nj} scheduled job(s) and ${nt} request type(s).</div>
@@ -1184,6 +1185,97 @@ function rEvTypes(){
   h+=`<div class="card" style="margin-top:12px"><div class="row"><label class="small" style="flex:1">Event type name${I(b+'.name','text','100%')}</label><label class="small">Short name${I(b+'.short','text','100px')}</label><label class="small">Number prefix${I(b+'.prefix','text','80px')}</label><label class="small">Colour group${SEL(b+'.kind',Object.entries(EVKIND))}</label><span class="small muted">${used} event(s)</span>${used?'':`<button class="x" onclick="delRow('settings.evTemplates',${i})">✕</button>`}</div>
   <div class="tw"><table><tr><th style="width:150px">Who</th><th style="width:210px">KRA</th><th style="width:80px">Days</th><th>Task</th><th>Evidence expected</th><th style="width:30px"></th></tr>${(t.tasks||[]).map((k,j)=>{const p=b+'.tasks.'+j;return`<tr><td>${SEL(p+'.role',roles,true)}</td><td>${SEL(p+'.kra',kraCodes(k.role),true)}</td><td>${I(p+'.off','n','70px')}</td><td>${I(p+'.name','text','100%')}</td><td>${I(p+'.evidence','text','100%')}</td><td><button class="x" onclick="delRow('${b}.tasks',${j})">✕</button></td></tr>`;}).join('')}</table></div>
   <button class="btn sm sec" style="margin-top:6px" onclick="addRow('${b}.tasks',{id:'t'+uid(),role:'rbe',kra:'${((S.settings.kras.rbe||[])[0]||{}).code||''}',off:-3,name:'New task',evidence:''})">+ Task</button></div>`;});
+ return h;
+}
+
+/* ===================== Quick-add jobs (Control panel) ===================== */
+/* Write jobs in plain language, one per line. The system reads who should do it, which KRA it belongs to and how often,
+   shows a preview to check, and then adds them to the Job register, from where they feed Checklists, My work and the scorecards. */
+let QTXT='',QJ=[];
+const QSTOP=new Set('the and for with from that this all any are was were has have had will shall each every per new check make sure done complete completed update updated send sent daily weekly monthly quarterly day week month before after into onto our their its your you'.split(' '));
+const QKW={A1:'uptime health monitor monitoring speed backup restore server downtime outage broken link website app performance',A2:'ticket resolution incident fix bug issue helpdesk support troubleshoot',A3:'vendor licence license contract renewal sla amc invoice scorecard escalation',A4:'platform development nexus in-house release deploy code feature audit log security update crm software',A5:'event campaign webinar seminar registration sms whatsapp broadcast blast ads lead iap awareness programme',A6:'access security password rights privacy users inactive exit permission',A7:'stand-up standup supervision mis division team verify reports reviewed',R1:'content calendar copy topics planning draft frozen',R2:'social media post posts comment comments reply dm analytics engagement instagram facebook linkedin youtube twitter schedule scheduled',R3:'request requests design creative poster fulfilment turnaround',R4:'collateral standee brochure handout invite engagement programme event creative',R5:'blog video newsletter research publication whitepaper article',R6:'compliance sebi amfi disclaimer regulatory approval pre-check',R7:'seo assets library website reporting analytics',B1:'brand plan activity execution calendar',B2:'guideline guidelines identity logo audit template deviation',B3:'press media pr release journalist coverage mention mentions news',B4:'review reviews rating google reputation online reply',B5:'sponsorship partnership outcome',B6:'survey awareness perception research brand',B7:'brand report reporting'};
+const QROLEHINT={dscm:/\b(dscm|division head|digital systems)\b/i,rbe:/\b(rbe|resource building)\b/i,brand:/\b(brand manager|brand mgr|brand)\s*[:|-]/i};
+const qtok=s=>String(s).toLowerCase().replace(/[^a-z0-9\- ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!QSTOP.has(w));
+function qSchedule(txt){
+ const t=' '+txt.toLowerCase()+' ';const o={freq:'',dow:1,day:'1',qm:1,found:false};
+ const DN={sun:0,mon:1,tue:2,wed:3,thu:4,fri:5,sat:6};
+ const wd=t.match(/\b(mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?s?\b/);
+ if(/\bquarterly\b|every quarter|\bqtr\b|each quarter/.test(t))o.freq='quarterly';
+ else if(/\bmonthly\b|every month|each month|per month|once a month/.test(t))o.freq='monthly';
+ else if(/\bweekly\b|every week|each week|once a week/.test(t)||(wd&&/\bevery\b|\beach\b|\bon\b/.test(t)&&!/\bmonthly\b/.test(t)))o.freq='weekly';
+ else if(/\bdaily\b|every day|each day|every morning|every evening|every working day/.test(t))o.freq='daily';
+ if(o.freq)o.found=true;
+ if(wd)o.dow=DN[wd[1]];
+ const nth=t.match(/\b(\d{1,2})(?:st|nd|rd|th)\b(?! month)/)||t.match(/\b(?:monthly|quarterly)\s+(\d{1,2})\b/)||t.match(/\bon (?:the )?(\d{1,2})\b/)||t.match(/\bday (\d{1,2})\b/);
+ const wn=t.match(/\bw(\d)\b/)||t.match(/\b(\d)(?:st|nd|rd|th) working day\b/);
+ if(/last (?:working )?day|month[- ]end/.test(t))o.day='L';
+ else if(wn)o.day='W'+wn[1];
+ else if(nth&&+nth[1]>=1&&+nth[1]<=31)o.day=String(+nth[1]);
+ const qm=t.match(/\b(1st|first|2nd|second|3rd|third) month\b/);if(qm)o.qm=/1|first/.test(qm[1])?1:/2|second/.test(qm[1])?2:3;
+ if(!o.freq&&(o.day!=='1'||nth||wn)){o.freq='monthly';o.found=true;}
+ return o;
+}
+function qParse(text){
+ const out=[];const allJobs0=S.settings.jobs;
+ text.split('\n').map(l=>l.trim()).filter(Boolean).forEach(raw=>{
+  let line=raw.replace(/^[\-\*•\d\.\)\s]+/,'').trim();if(!line)return;
+  const parts=line.split(/\s*\|\s*|\t/).map(x=>x.trim());let name=parts[0];const extra=parts.slice(1).join(' | ');let role='',kra='',evidence='';
+  const rp=name.match(/^\[?(dscm|rbe|brand(?: manager)?|resource building(?: executive)?)\]?\s*[:\-–]\s*/i);
+  if(rp){const w=rp[1].toLowerCase();role=w.startsWith('dscm')?'dscm':w.startsWith('brand')?'brand':'rbe';name=name.slice(rp[0].length);}
+  let sched=qSchedule(extra+' '+name);
+  parts.slice(1).forEach(p=>{const m=p.match(/^evidence\s*[:=]\s*(.+)$/i);if(m){evidence=m[1];return;}const k=p.match(/^([ARB]\d)$/i);if(k){kra=k[1].toUpperCase();return;}if(/^(dscm|rbe|brand)/i.test(p)&&p.length<24){const w=p.toLowerCase();role=w.startsWith('dscm')?'dscm':w.startsWith('brand')?'brand':'rbe';}});
+  const m1=name.match(/\(([^)]*(daily|weekly|monthly|quarterly|every|last|working|\d(?:st|nd|rd|th))[^)]*)\)\s*$/i);
+  if(m1){const s2=qSchedule(m1[1]);if(s2.found||!sched.found)sched=s2.found?s2:sched;name=name.replace(m1[0],'').trim();}
+  const toks=qtok(name+' '+evidence);
+  /* score every KRA of every role */
+  let best=null;const roleScore={dscm:0,rbe:0,brand:0};const cands=[];
+  ['dscm','rbe','brand'].forEach(r=>(S.settings.kras[r]||[]).forEach(kr=>{
+   const kw=new Set(qtok((QKW[kr.code]||'')+' '+kr.name));let sc=0;const why=[];
+   toks.forEach(w=>{if(kw.has(w)){sc+=2;why.push(w);}else if([...kw].some(k=>k.length>4&&(k.startsWith(w)||w.startsWith(k)))){sc+=1;}});
+   cands.push({r,code:kr.code,name:kr.name,sc,why});}));
+  /* learn from existing jobs with similar wording */
+  let sim=null;allJobs0.forEach(j=>{const jt=new Set(qtok(j.name));const inter=toks.filter(w=>jt.has(w)).length;const sc=inter/Math.max(3,Math.min(toks.length,jt.size));if(inter>=2&&(!sim||sc>sim.sc))sim={sc,j};});
+  if(sim){const c=cands.find(x=>x.r===sim.j.role&&x.code===sim.j.kra);if(c){c.sc+=6*sim.sc+2;c.why.push('similar to "'+sim.j.name.slice(0,40)+'"');}}
+  cands.forEach(c=>{roleScore[c.r]=Math.max(roleScore[c.r],c.sc);});
+  for(const r of ['dscm','rbe','brand'])if(!role&&QROLEHINT[r]&&QROLEHINT[r].test(raw))role=r;
+  if(!role){role=Object.keys(roleScore).sort((a,b)=>roleScore[b]-roleScore[a])[0];if(!roleScore[role])role='rbe';}
+  let pool=cands.filter(c=>c.r===role).sort((a,b)=>b.sc-a.sc);
+  let chosen=kra?pool.find(c=>c.code===kra):null;if(!chosen)chosen=pool[0];
+  const conf=kra?'given':!chosen?'none':chosen.sc>=4?'high':chosen.sc>=2?'medium':'low';
+  const dup=allJobs0.some(j=>j.role===role&&j.name.trim().toLowerCase()===name.toLowerCase());
+  out.push({on:!dup,name,role,kra:chosen?chosen.code:'',conf,why:chosen&&chosen.why.length?chosen.why.slice(0,3).join(', '):'',freq:sched.freq||'monthly',freqKnown:sched.found,dow:sched.dow,day:sched.day,qm:sched.qm,evidence,dup});
+ });
+ return out;
+}
+function qRead(){QTXT=(document.getElementById('q_txt')||{}).value||QTXT;QJ=qParse(QTXT);render();}
+function qSet(i,k,val){const r=QJ[i];if(k==='on')r.on=!!val;else if(k==='dow')r.dow=+val;else if(k==='qm')r.qm=+val;else r[k]=val;if(k==='role'){const ks=S.settings.kras[val]||[];if(!ks.some(x=>x.code===r.kra))r.kra=(ks[0]||{}).code||'';r.conf='given';}if(k==='kra')r.conf='given';if(k==='freq')r.freqKnown=true;render();}
+function qDel(i){QJ.splice(i,1);render();}
+function qAdd(){
+ if(!isHos())return;const rows=QJ.filter(r=>r.on&&r.name.trim());if(!rows.length){alert('Nothing ticked to add.');return;}
+ const bad=rows.filter(r=>!r.kra);if(bad.length&&!confirm(bad.length+' job(s) have no KRA. They will be added but will not count in any KRA score. Continue?'))return;
+ rows.forEach(r=>S.settings.jobs.push(J(r.role,r.kra,r.name.trim(),r.freq,{dow:r.dow,day:r.freq==='monthly'||r.freq==='quarterly'?r.day:'1',qm:r.qm,evidence:r.evidence||''})));
+ EVV++;save();const n=rows.length;QJ=QJ.filter(r=>!(r.on&&r.name.trim()));if(!QJ.length)QTXT='';render();toast(n+' job(s) added to the Job register');
+}
+function rQuick(){
+ if(!isHos())return'';
+ const R=[['dscm','DSCM'],['rbe','Resource Building Exec.'],['brand','Brand Manager']];
+ let h=`<div class="card"><h3 style="margin-top:0">Quick-add jobs</h3><p class="small muted">Write or paste your jobs, <b>one per line</b>, in plain words. The system works out <b>who</b> does it, the <b>KRA</b> it belongs to and <b>how often</b>, and shows you a preview to check. Add them and they flow straight into the Job register, the Checklists, My work and the KRA scores.</p>
+ <p class="small muted" style="margin-bottom:4px">Examples (all understood):</p><pre style="background:#F4F5F7;padding:8px 10px;border-radius:6px;font-size:12px;margin:0 0 8px;white-space:pre-wrap">Reply to all Google reviews | daily
+Weekly competitor social media scan | every Friday
+Check vendor SLA report on the 5th | monthly
+RBE: Newsletter content ready | monthly 20
+Brand: Press release for quarter results | quarterly | B3
+Backup restore test | quarterly | 1st month | evidence: restore log</pre>
+ <p class="small muted">Optional extras after <b>|</b>: who (DSCM / RBE / Brand), a KRA code (like A3), how often and when, or <code>evidence: …</code>. Anything you leave out is guessed, and every guess can be changed in the preview.</p>
+ <textarea id="q_txt" oninput="QTXT=this.value" style="width:100%;height:150px" placeholder="One job per line…">${esc(QTXT)}</textarea>
+ <div class="row" style="margin-top:8px"><button class="btn gold" onclick="qRead()">Read my list</button>${QJ.length?'<button class="btn sec" onclick="QJ=[];render()">Clear preview</button>':''}</div></div>`;
+ if(QJ.length){
+  const DOWO=DOW.map((d,i)=>[i,d]);const cc={high:'p-green',given:'p-navy',medium:'p-amber',low:'p-red',none:'p-red'};
+  h+=`<div class="card tw" style="margin-top:12px"><div class="row"><h3 style="margin:0">Preview — check, change if needed, then add</h3><span class="sp"></span><button class="btn gold" onclick="qAdd()">Add ${QJ.filter(r=>r.on).length} job(s) to the Job register</button></div><p class="small muted">Red or amber "match" means the system was less sure — please look at those rows. Jobs already in the register under the same name are unticked.</p>
+  <table><tr><th style="width:34px"></th><th>Job</th><th style="width:150px">Who</th><th style="width:200px">KRA</th><th style="width:110px">How often</th><th style="width:170px">When</th><th>Evidence</th><th style="width:150px">Match</th><th style="width:30px"></th></tr>
+  ${QJ.map((r,i)=>{const kr=(S.settings.kras[r.role]||[]).map(k=>[k.code,k.code+' '+k.name]);const when=r.freq==='daily'?'<span class="muted">every working day</span>':r.freq==='weekly'?`<select onchange="qSet(${i},'dow',this.value)">${opt(DOWO,r.dow)}</select>`:`<span class="row" style="gap:4px;flex-wrap:nowrap">${r.freq==='quarterly'?`<select onchange="qSet(${i},'qm',this.value)">${opt([[1,'1st month'],[2,'2nd month'],[3,'3rd month']],r.qm)}</select>`:''}<input value="${esc(r.day)}" style="width:62px" title="A date (e.g. 18), L = last working day, W3 = 3rd working day" onchange="qSet(${i},'day',this.value)"></span>`;
+   return`<tr><td><input type="checkbox" ${r.on?'checked':''} onchange="qSet(${i},'on',this.checked)"></td><td><input value="${esc(r.name)}" style="width:100%" onchange="qSet(${i},'name',this.value)">${r.dup?'<div class="small warnline">Already in the register</div>':''}</td><td><select onchange="qSet(${i},'role',this.value)">${opt(R,r.role)}</select></td><td><select onchange="qSet(${i},'kra',this.value)"><option value="">— none —</option>${opt(kr,r.kra)}</select></td><td><select onchange="qSet(${i},'freq',this.value)">${opt(Object.entries(FREQ),r.freq)}</select>${r.freqKnown?'':'<div class="small warnline">not stated</div>'}</td><td>${when}</td><td><input value="${esc(r.evidence)}" style="width:100%" onchange="qSet(${i},'evidence',this.value)"></td><td><span class="pill ${cc[r.conf]||''}">${r.conf==='given'?'chosen by you':r.conf+' match'}</span>${r.why?`<div class="small muted">${esc(r.why)}</div>`:''}</td><td><button class="x" onclick="qDel(${i})">✕</button></td></tr>`;}).join('')}</table></div>`;
+ }
  return h;
 }
 
