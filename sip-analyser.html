@@ -320,7 +320,7 @@ tr.click:hover td { background:#FFF7DA !important; } tr.sel td { background: lin
 <header class="top">
   <div>
     <h1>SIP Cancellation &amp; Pause Analyser</h1>
-    <div class="brand">Omega Financial · AMFI Registered MFD · <b>we empower with conviction</b> · build 15-Dec-c</div>
+    <div class="brand">Omega Financial · AMFI Registered MFD · <b>we empower with conviction</b> · build 15-Dec-d</div>
     <span class="mode-badge hidden" id="modeBadge"></span>
   </div>
   <div class="top-actions">
@@ -1515,32 +1515,40 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       for (const it of items) {
         if (!it || it.classList.contains('hidden') || !it.offsetHeight) continue;
         if (getComputedStyle(it).display === 'none') continue;
-        const top0 = it.getBoundingClientRect().top;
-        const cuts = [...it.querySelectorAll('tr, li, .rcard, .rmc, .board, .sumstrip, .grid2 > *, .kpis > *, h2')].map((n) => Math.round((n.getBoundingClientRect().bottom - top0) * 2)).filter((v) => v > 0).sort((a, b) => a - b);
+        const top0 = it.getBoundingClientRect().top, W0 = it.getBoundingClientRect().width;
+        const pageCss = CH / (CW / W0);
+        const ds = [...it.querySelectorAll('*')].map((n) => { const r = n.getBoundingClientRect(); return { t: (r.top - top0) * 2, b: (r.bottom - top0) * 2, h: r.height * 2 }; }).filter((r) => r.h > 0);
+        const atoms = ds.filter((r) => r.h >= 12).map((r) => [r.t, r.b, r.h]); const pageC = pageCss * 2;
+        const cuts = [...new Set(ds.map((r) => Math.round(r.b)))].sort((a, b) => a - b);
         const c = await html2canvas(it, { scale: 2, backgroundColor: '#F5F6F8', useCORS: true, logging: false, onclone: (d) => {
-          const st = d.createElement('style'); st.textContent = '.kpi{transform:none!important;transform-style:flat!important;box-shadow:none!important}.kpi::after,.lede-card::after,#actionCard::before,header.top::after{display:none!important}.kpi .ic{box-shadow:none!important;background:rgba(255,255,255,.18)!important}.kpi.gold .ic{background:rgba(14,42,71,.12)!important}.kpi .v{text-shadow:none!important}.kpi.red{background:#B23A3A!important}.kpi.navy{background:#1B4472!important}.kpi.gold{background:#D4AF37!important}.kpi.green{background:#1F6F4A!important}.lede-card{background:#163C66!important}.card{box-shadow:none!important}.filters{backdrop-filter:none!important}'; d.head.append(st);
+          const st = d.createElement('style'); st.textContent = '.tw{max-height:none!important;overflow:visible!important}.msel .opts,.mp-sel{max-height:none!important;overflow:visible!important}.kpi{transform:none!important;transform-style:flat!important;box-shadow:none!important}.kpi::after,.lede-card::after,#actionCard::before,header.top::after{display:none!important}.kpi .ic{box-shadow:none!important;background:rgba(255,255,255,.18)!important}.kpi.gold .ic{background:rgba(14,42,71,.12)!important}.kpi .v{text-shadow:none!important}.kpi.red{background:#B23A3A!important}.kpi.navy{background:#1B4472!important}.kpi.gold{background:#D4AF37!important}.kpi.green{background:#1F6F4A!important}.lede-card{background:#163C66!important}.card{box-shadow:none!important}.filters{backdrop-filter:none!important}'; d.head.append(st);
           d.querySelectorAll('button, .pager, .tbar input, .tbar, .seg, .teamgrid input, .teamgrid select').forEach((n) => { if (!n.closest('.kpi')) n.style.display = 'none'; });
           d.querySelectorAll('.filters').forEach((n) => { n.style.position = 'static'; });
         } });
-        c.__cuts = cuts; blocks.push(c);
+        c.__cuts = cuts; c.__atoms = atoms; c.__pageC = pageC; blocks.push(c);
       }
       const mmPerPx = CW / (blocks.reduce((m, c) => Math.max(m, c.width), 1));
       const pages = []; let cur = { items: [], y: 0 };
       const newPage = () => { pages.push(cur); cur = { items: [], y: 0 }; };
-      const GAP = 3;
+      const GAP = 3, EPS = 3;
+      const safeCut = (c, lo, hi) => { for (const fr of [0.9, 0.55, 0.35, 0.2, 0.1]) { const lim = c.__pageC * fr; for (let i = c.__cuts.length - 1; i >= 0; i--) { const v = c.__cuts[i]; if (v > hi || v <= lo) continue; if (!c.__atoms.some((a) => a[2] <= lim && v > a[0] + EPS && v < a[1] - EPS)) return v; } } return 0; };
       blocks.forEach((c) => {
         const h = c.height * mmPerPx;
         if (h <= CH) {
           if (cur.y && cur.y + h > CH) newPage();
           cur.items.push({ c, sy: 0, sh: c.height, y: cur.y, h }); cur.y += h + GAP;
         } else {
-          if (cur.y) newPage();
-          const slicePx = Math.floor(CH / mmPerPx);
           let sy = 0;
           while (sy < c.height) {
-            let sh = Math.min(slicePx, c.height - sy);
-            if (sy + sh < c.height) { const ok = c.__cuts.filter((v) => v > sy + slicePx * 0.4 && v <= sy + slicePx); if (ok.length) sh = ok[ok.length - 1] - sy; }
-            cur.items.push({ c, sy, sh, y: 0, h: sh * mmPerPx }); cur.y = sh * mmPerPx; newPage(); sy += sh;
+            const room = Math.floor((CH - cur.y) / mmPerPx);
+            const full = Math.floor(CH / mmPerPx);
+            let avail = room;
+            if (cur.y && room < full * 0.3) { newPage(); avail = full; }
+            if (!cur.y) avail = full;
+            let sh = Math.min(avail, c.height - sy);
+            if (sy + sh < c.height) { let cut = safeCut(c, sy + avail * 0.25, sy + avail); if (cur.y && (!cut || cut - sy < avail * 0.5) && room < full * 0.8) { newPage(); avail = full; sh = Math.min(avail, c.height - sy); cut = sy + sh < c.height ? safeCut(c, sy + avail * 0.25, sy + avail) : 0; } sh = cut ? cut - sy : sh; }
+            cur.items.push({ c, sy, sh, y: cur.y, h: sh * mmPerPx }); cur.y += sh * mmPerPx + GAP; sy += sh;
+            if (sy < c.height) newPage();
           }
         }
       });
