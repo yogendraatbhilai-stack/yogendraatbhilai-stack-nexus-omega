@@ -320,7 +320,7 @@ tr.click:hover td { background:#FFF7DA !important; } tr.sel td { background: lin
 <header class="top">
   <div>
     <h1>SIP Cancellation &amp; Pause Analyser</h1>
-    <div class="brand">Omega Financial · AMFI Registered MFD · <b>we empower with conviction</b> · build 15-Dec-d</div>
+    <div class="brand">Omega Financial · AMFI Registered MFD · <b>we empower with conviction</b> · build 15-Dec-g</div>
     <span class="mode-badge hidden" id="modeBadge"></span>
   </div>
   <div class="top-actions">
@@ -1510,22 +1510,31 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       const { jsPDF } = window.jspdf;
       const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape', compress: true });
       const PW = 297, PH = 210, MX = 10, TOP = 22, BOT = 10, CW = PW - 2 * MX, CH = PH - TOP - BOT;
+      const pm = document.createElement('style'); pm.id = 'pdfmodeStyle';
+      pm.textContent = '.tw{max-height:none!important;overflow:visible!important}.msel .opts,.mp-sel{max-height:none!important;overflow:visible!important}body.pdfmode button:not(.kpi *),body.pdfmode .pager,body.pdfmode .tbar,body.pdfmode .seg,body.pdfmode input,body.pdfmode select{display:none!important}';
+      document.head.appendChild(pm); document.body.classList.add('pdfmode');
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const items = [...$('app').children].filter((x) => x.id !== 'filters');
       const blocks = [];
       for (const it of items) {
         if (!it || it.classList.contains('hidden') || !it.offsetHeight) continue;
         if (getComputedStyle(it).display === 'none') continue;
-        const top0 = it.getBoundingClientRect().top, W0 = it.getBoundingClientRect().width;
-        const pageCss = CH / (CW / W0);
-        const ds = [...it.querySelectorAll('*')].map((n) => { const r = n.getBoundingClientRect(); return { t: (r.top - top0) * 2, b: (r.bottom - top0) * 2, h: r.height * 2 }; }).filter((r) => r.h > 0);
-        const atoms = ds.filter((r) => r.h >= 12).map((r) => [r.t, r.b, r.h]); const pageC = pageCss * 2;
-        const cuts = [...new Set(ds.map((r) => Math.round(r.b)))].sort((a, b) => a - b);
+        const pid = 'pdf' + blocks.length; it.setAttribute('data-pdfid', pid);
+        let meas = null;
+        const measure = (root) => {
+          const rr = root.getBoundingClientRect(), top0 = rr.top, pageCss = CH / (CW / rr.width);
+          const ds = [...root.querySelectorAll('*')].map((n) => { const r = n.getBoundingClientRect(); return { t: (r.top - top0) * 2, b: (r.bottom - top0) * 2, h: r.height * 2 }; }).filter((r) => r.h > 0);
+          return { atoms: ds.filter((r) => r.h >= 12).map((r) => [r.t, r.b, r.h]), cuts: [...new Set(ds.map((r) => Math.round(r.b)))].sort((a, b) => a - b), pageC: pageCss * 2 };
+        };
         const c = await html2canvas(it, { scale: 2, backgroundColor: '#F5F6F8', useCORS: true, logging: false, onclone: (d) => {
           const st = d.createElement('style'); st.textContent = '.tw{max-height:none!important;overflow:visible!important}.msel .opts,.mp-sel{max-height:none!important;overflow:visible!important}.kpi{transform:none!important;transform-style:flat!important;box-shadow:none!important}.kpi::after,.lede-card::after,#actionCard::before,header.top::after{display:none!important}.kpi .ic{box-shadow:none!important;background:rgba(255,255,255,.18)!important}.kpi.gold .ic{background:rgba(14,42,71,.12)!important}.kpi .v{text-shadow:none!important}.kpi.red{background:#B23A3A!important}.kpi.navy{background:#1B4472!important}.kpi.gold{background:#D4AF37!important}.kpi.green{background:#1F6F4A!important}.lede-card{background:#163C66!important}.card{box-shadow:none!important}.filters{backdrop-filter:none!important}'; d.head.append(st);
           d.querySelectorAll('button, .pager, .tbar input, .tbar, .seg, .teamgrid input, .teamgrid select').forEach((n) => { if (!n.closest('.kpi')) n.style.display = 'none'; });
           d.querySelectorAll('.filters').forEach((n) => { n.style.position = 'static'; });
+          try { const cl = d.querySelector('[data-pdfid="' + pid + '"]'); if (cl) { cl.style.paddingBottom = (parseFloat(getComputedStyle(cl).paddingBottom || 0) + 10) + 'px'; meas = measure(cl); } } catch (e) { /* falls back to live measure */ }
         } });
-        c.__cuts = cuts; c.__atoms = atoms; c.__pageC = pageC; blocks.push(c);
+        if (!meas) meas = measure(it);
+        it.removeAttribute('data-pdfid');
+        c.__cuts = meas.cuts; c.__atoms = meas.atoms; c.__pageC = meas.pageC; blocks.push(c);
       }
       const mmPerPx = CW / (blocks.reduce((m, c) => Math.max(m, c.width), 1));
       const pages = []; let cur = { items: [], y: 0 };
@@ -1573,6 +1582,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         pdf.setTextColor(120, 130, 140); pdf.setFontSize(7);
         pdf.text('Omega Financial · AMFI Registered MFD ARN-85700 · Internal analysis — not for client distribution', MX, PH - 4);
       });
+      document.body.classList.remove('pdfmode'); pm.remove();
       const blob = pdf.output('blob');
       const T = (id) => ($(id) ? $(id).textContent.trim() : '');
       const kpis = [...document.querySelectorAll('.kpis .kpi')].filter((k) => k.offsetHeight).map((k) => ({ label: k.querySelector('.l').textContent.trim(), value: k.querySelector('.v').textContent.trim() }));
@@ -1587,6 +1597,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       alert('Saved to Nexus (' + pages.length + ' pages). The report is locked; download it from Nexus → Reports.'); nexusToast('Saved to Nexus.', 'ok');
       btn.textContent = 'Saved ✓'; setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 4000);
     } catch (e) {
+      document.body.classList.remove('pdfmode'); const pm0 = document.getElementById('pdfmodeStyle'); if (pm0) pm0.remove();
       console.error(e); alert('Could not save to Nexus: ' + (e.message || e)); nexusToast('Could not save to Nexus: ' + (e.message || e), 'err'); btn.textContent = old; btn.disabled = false;
     }
   }
