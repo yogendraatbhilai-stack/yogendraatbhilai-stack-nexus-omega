@@ -277,7 +277,7 @@ function defaults(){
     DRL:[{n:'Logged',p:0},{n:'Brief accepted',p:10},{n:'In production',p:30},{n:'Internal QC',p:50},{n:'Compliance review',p:65},{n:'Requester review',p:80},{n:'Final approved',p:90},{n:'Delivered',p:100}],
     BRA:[{n:'Planned',p:0},{n:'In progress',p:40},{n:'Under review',p:70},{n:'Approved',p:90},{n:'Completed',p:100}]
    },
-   kras:defaultKras(),jobs:defaultJobs(),events:[],evTemplates:defaultEvTemplates()
+   kras:defaultKras(),jobs:defaultJobs(),events:[],evTemplates:defaultEvTemplates(),smm:[],smmTypes:defaultSmmTypes()
   },
   items:[],daily:[],jobs:{},meas:{},ovr:{},snapshots:{},welcomed:false,lastBackup:'',actor:'hos'
  };
@@ -311,8 +311,8 @@ async function loadAll(){
  else S.settings=Object.assign(defaults().settings,pub||{},priv||{});
  EVV++;
  if(isHos()&&!S.settings.evMig){const add=(role,code)=>{const kr=(S.settings.kras[role]||[]).find(k=>k.code===code);if(kr&&!kr.kpis.some(k=>k.src==='ev_ontime'))kr.kpis.push(K('ev_ontime',100));};add('dscm','A5');add('rbe','R4');add('brand','B1');S.settings.evMig=1;await saveCfgNow(true);}
- S.meas={};S.ovr={};S.snapshots={};
- kv.forEach(x=>{if(x.key.indexOf('meas:')===0)S.meas[x.key.slice(5)]=x.data;else if(x.key.indexOf('ovr:')===0){const role=x.key.slice(4);Object.keys(x.data||{}).forEach(m=>{(S.ovr[m]=S.ovr[m]||{})[role]=x.data[m];});}else if(x.key.indexOf('snap:')===0)S.snapshots[x.key.slice(5)]=x.data;});
+ S.meas={};S.ovr={};S.snapshots={};S.smmq={};
+ kv.forEach(x=>{if(x.key.indexOf('meas:')===0)S.meas[x.key.slice(5)]=x.data;else if(x.key.indexOf('ovr:')===0){const role=x.key.slice(4);Object.keys(x.data||{}).forEach(m=>{(S.ovr[m]=S.ovr[m]||{})[role]=x.data[m];});}else if(x.key.indexOf('snap:')===0)S.snapshots[x.key.slice(5)]=x.data;else if(x.key.indexOf('smmq:')===0)S.smmq[x.key.slice(5)]=x.data;});
  const rows=await fetchAll(()=>nexus.from('dd_items').select('*').order('id'));
  S.allItems=rows.map(rowToItem);S.items=S.allItems.filter(i=>i.approval==='approved');
  if(ME.role==='requester'){S.jobs={};S.daily=[];}
@@ -435,26 +435,27 @@ const bandPill=s=>{const b=band(s);return`<span class="band ${b.cls}">${esc(b.la
 
 /* ===================== Shell ===================== */
 /* ===================== Shell (role based) ===================== */
-const TABLBL={ov:'Overview',my:'My work',appr:'Approvals',chk:'Checklists',cal:'Event calendar',logs:'Requests & tickets',proj:'Projects',daily:'Daily reports',kra:'KRA scorecards',rep:'Reports',req:'Raise a request',myreq:'My requests',dept:'Department requests',guide:'How it works',adm:'Control panel'};
+const TABLBL={ov:'Overview',my:'My work',appr:'Approvals',chk:'Checklists',cal:'Event calendar',smm:'SMMBC',logs:'Requests & tickets',proj:'Projects',daily:'Daily reports',kra:'KRA scorecards',rep:'Reports',req:'Raise a request',myreq:'My requests',dept:'Department requests',guide:'How it works',adm:'Control panel'};
 function tabKeys(){const r=ME.role;let t;
- if(r==='hos')t=['ov','my','appr','chk','logs','proj','daily','kra','rep','req','myreq','guide','adm'];
- else if(r==='dscm'||r==='rbe'||r==='brand')t=['ov','my','appr','chk','logs','proj','daily','kra','rep','req','myreq','guide'];
+ if(r==='hos')t=['ov','my','appr','chk','logs','proj','smm','daily','kra','rep','req','myreq','guide','adm'];
+ else if(r==='dscm'||r==='rbe'||r==='brand')t=['ov','my','appr','chk','logs','proj','smm','daily','kra','rep','req','myreq','guide'];
  else t=['req','myreq','guide'];
  if(ME.head&&r!=='hos')t.splice(t.indexOf('myreq')+1,0,'dept');
  return t;}
 let tab='my',logTab='ALL',logFilter='open',logDept='',logQ='',dailyDate=today(),kraMonth=thisMonth(),kraRole='dscm',repMonth=thisMonth(),admSec='people',myRole=null,chkRole='dscm',chkMonth=thisMonth(),admJobRole='dscm',reqLog=null,reqDone=null;
-function pendingCount(kind){if(kind==='appr')return S.allItems.filter(i=>i.approval==='hos'||i.approval==='dept').length;if(kind==='dept')return S.allItems.filter(i=>i.approval==='dept'&&i.dept===ME.dept&&i.requesterId!==ME.id).length;return 0;}
+function pendingCount(kind){if(kind==='smm')return Object.values(S.smmq||{}).filter(q=>isHos()?q.state==='pending':(ME.role==='dscm'&&q.state==='returned')).length;if(kind==='appr')return S.allItems.filter(i=>i.approval==='hos'||i.approval==='dept').length;if(kind==='dept')return S.allItems.filter(i=>i.approval==='dept'&&i.dept===ME.dept&&i.requesterId!==ME.id).length;return 0;}
 function header(){$('#hTitle').textContent=S.settings.org+' · Digital Division Console';
  const nm=ME.name||'';
  $('#hHos').innerHTML=`<a href="dashboard.html" style="color:#C9D3DE;text-decoration:none">&larr; Nexus dashboard</a><br>Signed in: <b>${esc(nm)}</b> · ${esc(ROLES[ME.role]||'Requester')}${ME.head?' · Department head':''}${ME.dept?' ('+esc(ME.dept)+')':''}<br><button class="btn sm sec" style="margin-top:4px" onclick="reload();toast('Refreshed')">Refresh</button>`;
  $('#foot').textContent='Data is stored securely in Nexus. Every tick, approval and change carries the name of the person who made it and the server time.';}
-function nav(){$('#nav').innerHTML=tabKeys().map(k=>{const c=k==='appr'?pendingCount('appr'):k==='dept'?pendingCount('dept'):0;return`<button class="${tab===k?'on':''}" onclick="go('${k}')">${TABLBL[k]}${c?` <span class="pill p-red">${c}</span>`:''}</button>`;}).join('');}
+function nav(){$('#nav').innerHTML=tabKeys().map(k=>{const c=k==='appr'?pendingCount('appr'):k==='dept'?pendingCount('dept'):k==='smm'?pendingCount('smm'):0;return`<button class="${tab===k?'on':''}" onclick="go('${k}')">${TABLBL[k]}${c?` <span class="pill p-red">${c}</span>`:''}</button>`;}).join('');}
 function go(t){if(t==='proj')projOpen=null;tab=t;if(t!=='req')reqDone=null;render();window.scrollTo(0,0);}
 function render(){header();nav();const keys=tabKeys();if(!keys.includes(tab))tab=keys[0];
  if(!READY){$('#view').innerHTML='<div class="card">Loading…</div>';return;}
  if(CFG_MISSING&&!isHos()){$('#view').innerHTML='<div class="card"><h2>Not set up yet</h2><p>The Digital Division Console has not been configured yet. Please ask the Head of Sales to open it once and then try again.</p></div>';return;}
  if(EVOPEN&&$('#modal').style.display==='flex'&&!EVOPEN.isNew)evDrawTasks();
- $('#view').innerHTML={ov:rOverview,my:rMy,appr:rApprovals,chk:rChk,cal:rCal,logs:rLogs,proj:rProjects,daily:rDaily,kra:rKra,rep:rReports,req:rRaise,myreq:rMyReq,dept:rDept,guide:rGuide,adm:rAdmin}[tab]();
+ if(SMOPEN&&$('#modal').style.display==='flex'&&!SMOPEN.isNew&&editing&&editing.sm)smDrawTasks();
+ $('#view').innerHTML={ov:rOverview,my:rMy,appr:rApprovals,chk:rChk,cal:rCal,logs:rLogs,proj:rProjects,smm:rSmm,daily:rDaily,kra:rKra,rep:rReports,req:rRaise,myreq:rMyReq,dept:rDept,guide:rGuide,adm:rAdmin}[tab]();
  if(!canSeeTeam()&&!isHos())document.querySelectorAll('#view [data-r]').forEach(n=>{if(n.getAttribute('data-r')!==ME.role)n.remove();});}
 function hbars(rows,max,suffix=''){max=max||Math.max(1,...rows.map(r=>r.v||0));return rows.map(r=>`<div class="hb${r.go?' clk':''}"${r.go?` onclick="${r.go}"`:''}><span>${esc(r.l)}</span><div class="t">${r.parts?r.parts.map(p=>`<i style="width:${(p.v||0)/max*100}%;background:${p.c}"></i>`).join(''):`<i style="width:${Math.min(100,Math.max(0,(r.v||0))/max*100)}%;background:${r.c||'var(--navy)'}"></i>`}</div><b style="text-align:right">${r.v==null?'—':r.v+suffix}</b></div>`).join('');}
 const visibleLogs=()=>ME.role==='rbe'?['DRL']:ME.role==='brand'?['BRA']:Object.keys(LOGS);
@@ -483,7 +484,7 @@ function rOverview(){
   <div class="card stat clk ${exp.length?'warn':''}" onclick="drill('exp')"><div class="n">${exp.length}</div><div class="l">Expedited, still open</div></div>
   <div class="card stat clk ${pend.length?'warn':''}" onclick="go('appr')"><div class="n">${pend.length}</div><div class="l">Requests awaiting ${isHos()?'your':'Head of Sales'} approval</div></div>
  </div>`;
- h+=ovProjects();
+ h+=ovProjects();h+=ovSmm();
  h+=`<h3 style="margin-top:18px">Performance this month (live, measured) <span class="small muted" style="font-weight:400">— click any card, bar or box to see what is behind the number</span></h3><div class="grid g3">
   <div class="card clk" data-r="dscm" onclick="drill('person','dscm')"><div class="score"><div><div class="muted small">${esc(pname('dscm'))} · Division Head</div><div class="big">${sc.dscm.toFixed(1)}</div></div>${bandPill(sc.dscm)}</div>
    ${hbars([{l:`A · Own work (/${S.settings.weights.A})`,v:r1(sc.A),c:'var(--navy)',go:"event.stopPropagation();drill('part')"},{l:`B · Resource Bldg (/${S.settings.weights.B})`,v:r1(sc.B),c:'var(--gold)',go:"event.stopPropagation();drill('person','rbe')"},{l:`C · Brand (/${S.settings.weights.C})`,v:r1(sc.C),c:'var(--green)',go:"event.stopPropagation();drill('person','brand')"}],Math.max(S.settings.weights.A,S.settings.weights.B,S.settings.weights.C))}
@@ -588,7 +589,7 @@ function jobLine(j,d,role,opts={}){const s=jStat(j,d),r=S.jobs[jKey(j,d)]||{};co
  else if(s==='na')act=`<span class="pill">N/A — ${esc(r.naReason||'')}</span>`;
  else{if(S.actor===role||S.actor==='hos')act=`<button class="btn sm ok" onclick="doJob('${k}')">Mark done</button> <button class="btn sm sec" onclick="naJob('${k}')">N/A</button>`;if(canExpedite(role)&&!r.expedite)act+=` <button class="btn sm danger" onclick="expediteJob('${k}')">Expedite</button>`;}
  const flag=s==='missed'?'<span class="pill p-red">missed — still do it</span>':s==='due'?'<span class="pill p-amber">due, grace running</span>':s==='today'?'<span class="pill p-navy">due today</span>':'';
- return`<div class="task ${r.expedite&&!r.doneAt?'exp':''}"><div class="t"><b>${esc(j.name)}</b> ${flag}${r.expedite&&!r.doneAt?` <span class="pill p-red">expedited: ${esc(r.expedite.note||'')}</span>`:''}<div class="small muted">${j.proj?'Project task':j.freq==='event'?'Event task':FREQ[j.freq]} · ${esc(j.kra)} · due ${fmtD(d)}${j.evidence?' · Evidence: '+esc(j.evidence):''}${r.note?' · Note: '+esc(r.note):''}${r.returned?' · <span class="warnline">Sent back: '+esc(r.returned)+'</span>':''}</div></div><div>${act}</div></div>`;}
+ return`<div class="task ${r.expedite&&!r.doneAt?'exp':''}"><div class="t"><b>${esc(j.name)}</b> ${flag}${r.expedite&&!r.doneAt?` <span class="pill p-red">expedited: ${esc(r.expedite.note||'')}</span>`:''}<div class="small muted">${j.proj?'Project task':j.smm?'SMMBC step':j.freq==='event'?'Event task':FREQ[j.freq]} · ${esc(j.kra)} · due ${fmtD(d)}${j.evidence?' · Evidence: '+esc(j.evidence):''}${r.note?' · Note: '+esc(r.note):''}${r.returned?' · <span class="warnline">Sent back: '+esc(r.returned)+'</span>':''}</div></div><div>${act}</div></div>`;}
 function rMy(){
  const role=canSeeTeam()?(myRole||(S.actor==='hos'?'dscm':S.actor)):ME.role;const m=thisMonth(),t=today();
  let h=`<div class="row"><h2>My work</h2><span class="sp"></span><div class="subtabs" style="margin:0">${canSeeTeam()?['dscm','rbe','brand'].map(r=>`<button class="${role===r?'on':''}" onclick="myRole='${r}';render()">${ROLES[r]}</button>`).join(''):''}</div></div>
@@ -640,7 +641,7 @@ function rChk(){
  const kras=S.settings.kras[role]||[];
  h+=`<div class="card tw"><table class="grid31"><tr><th style="text-align:left">Job</th>${Array.from({length:last},(_,i)=>`<th>${i+1}</th>`).join('')}<th>On time</th></tr>`;
  kras.forEach(kr=>{const js=activeJobs(role).filter(j=>j.kra===kr.code);if(!js.length)return;const ks=schedStats(role,kr.code,m);h+=`<tr><td colspan="${last+2}" style="text-align:left;padding-top:10px"><b>${esc(kr.code)} ${esc(kr.name)}</b> <span class="small muted">— KRA job score ${ks.score??'—'}%</span></td></tr>`;
-  js.forEach(j=>{const dd=dueDates(j,m);const mine={ontime:0,late:0,missed:0};dd.forEach(d=>{const x=jStat(j,d);if(mine[x]!=null)mine[x]++;});const n=mine.ontime+mine.late+mine.missed;h+=`<tr><td class="jn">${esc(j.name)} <span class="small muted">${j.proj?'Project task':j.freq==='event'?'Event task':FREQ[j.freq]}</span></td>${Array.from({length:last},(_,i)=>{const d=`${m}-${pad(i+1)}`;if(!dd.includes(d))return'<td></td>';const x=jStat(j,d);const r=S.jobs[jKey(j,d)]||{};return`<td><span class="c c-${x}" title="${esc(d+' · '+x+(r.verifiedAt?' · verified':'')+(r.note?' · '+r.note:''))}" onclick="cell('${jKey(j,d)}','${x}','${role}')">${jSym[x]}${r.verifiedAt?'':''}</span></td>`;}).join('')}<td><b>${n?Math.round((mine.ontime+mine.late*S.settings.lateCredit/100)/n*100)+'%':'—'}</b></td></tr>`;});});
+  js.forEach(j=>{const dd=dueDates(j,m);const mine={ontime:0,late:0,missed:0};dd.forEach(d=>{const x=jStat(j,d);if(mine[x]!=null)mine[x]++;});const n=mine.ontime+mine.late+mine.missed;h+=`<tr><td class="jn">${esc(j.name)} <span class="small muted">${j.proj?'Project task':j.smm?'SMMBC step':j.freq==='event'?'Event task':FREQ[j.freq]}</span></td>${Array.from({length:last},(_,i)=>{const d=`${m}-${pad(i+1)}`;if(!dd.includes(d))return'<td></td>';const x=jStat(j,d);const r=S.jobs[jKey(j,d)]||{};return`<td><span class="c c-${x}" title="${esc(d+' · '+x+(r.verifiedAt?' · verified':'')+(r.note?' · '+r.note:''))}" onclick="cell('${jKey(j,d)}','${x}','${role}')">${jSym[x]}${r.verifiedAt?'':''}</span></td>`;}).join('')}<td><b>${n?Math.round((mine.ontime+mine.late*S.settings.lateCredit/100)/n*100)+'%':'—'}</b></td></tr>`;});});
  h+=`</table></div>`;
  const s=schedStats(role,null,m);
  h+=`<div class="card" style="margin-top:14px"><b>${monthLabel(m)} so far:</b> ${s.ontime} on time · ${s.late} late · ${s.missed} missed · ${s.na} not applicable · ${s.open} open → <b>${s.score??'—'}%</b> scheduled-job score.</div>`;
@@ -1093,7 +1094,192 @@ function eventJobs(){
    out.push({id:'ev'+e.id+'_'+k.id,role:k.role,kra:k.kra,name:k.name+' · '+evTitle(e),freq:'event',evidence:k.evidence||'',active:true,dates:[d],ev:e.id,off,tname:k.name,late});});});
  EVC={sig,jobs:out};return out;
 }
-const allJobs=()=>S.settings.jobs.concat(eventJobs(),projectJobs());
+const allJobs=()=>S.settings.jobs.concat(eventJobs(),projectJobs(),smmJobs());
+/* ===================== SMMBC — Social Media Marketing & Branding Calendar ===================== */
+const SMMP=['Instagram','Facebook','X (Twitter)','YouTube','LinkedIn','WhatsApp','Website / Blog','Podcast apps'];
+const SMMCOL=['#0E2A47','#D4AF37','#1F6F4A','#8E3B6E','#2B6CB0','#B3561E','#5B4FA3','#6B7785','#0F8B8D','#A33B3B'];
+let SMMV=0,SMMC={sig:'',jobs:[]},smMonth=thisMonth(),smSub='cal',SMOPEN=null;
+function defaultSmmTypes(){
+ let nn=0;const T=(role,kra,off,name,evidence)=>({id:'k'+(++nn),role,kra,off,name,evidence:evidence||''});
+ const tail=()=>[T('rbe','R6',-3,'Compliance check done','Compliance note'),T('brand','B1',-2,'Approved for publishing','Approval noted'),T('rbe','R2',-1,'Scheduled on all platforms','Schedule screenshot'),T('rbe','R2',0,'Published on all platforms','Post links')];
+ const mk=(id,name,short,kpi,target,pre)=>{nn=0;const a=pre.concat(tail());return{id,name,short,kpi,target,tasks:a.map((k,i)=>Object.assign(k,{id:id+'_'+(i+1)}))};};
+ return[
+  mk('podcast','Podcast episode','Podcast','Podcasts published',2,[T('brand','B3',-12,'Guest and slot confirmed','Confirmation'),T('rbe','R5',-8,'Episode recorded','Recording'),T('rbe','R1',-5,'Edited episode, title and caption ready','Edit file')]),
+  mk('video','Video / reel','Video','Videos & reels published',4,[T('rbe','R5',-8,'Video shot','Raw footage'),T('rbe','R1',-5,'Edited video and caption ready','Edit file')]),
+  mk('post','Post / carousel','Post','Posts published',12,[T('rbe','R1',-5,'Creative and caption drafted','Draft file')]),
+  mk('article','Article / blog','Article','Articles published',2,[T('rbe','R5',-6,'Article drafted','Draft file')]),
+  mk('live','Live session / webinar','Live','Live sessions held',1,[T('brand','B1',-10,'Speaker and topic confirmed','Confirmation'),T('rbe','R1',-5,'Promo creatives ready','Creatives')]),
+  mk('pr','Press / media item','Press','Press & media items',2,[T('brand','B3',-5,'Press note drafted','Draft file')]),
+  mk('fest','Festival / occasion greeting','Greeting','Greetings published',3,[T('rbe','R1',-5,'Greeting creative drafted','Draft file')])
+ ];
+}
+const smmTypes=()=>S.settings.smmTypes||[];
+const smType=id=>smmTypes().find(t=>t.id===id);
+const smTypeCol=id=>SMMCOL[Math.max(0,smmTypes().findIndex(t=>t.id===id))%SMMCOL.length];
+const smTitle=e=>{const t=smType(e.type);return(t?t.short:'Item')+': '+(e.title||'(subheading to be added)');};
+function smmJobs(){
+ const sig=SMMV+'|'+EVV+'|'+(S.settings.weeklyOff||[]).join()+'|'+(S.settings.holidays||[]).length+'|'+(S.settings.smm||[]).length+'|'+JSON.stringify(S.settings.smmTypes||[]).length;
+ if(SMMC.sig===sig)return SMMC.jobs;
+ const out=[];
+ (S.settings.smm||[]).forEach(e=>{if(!e.date||e.status==='cancelled')return;const t=smType(e.type);if(!t)return;
+  const iss=e.issued||'';const issDue=iss?ymd(addWorkDays(pDate(iss),1)):'';
+  const maxOff=Math.max(...(t.tasks||[]).map(k=>+k.off||0),0);
+  (t.tasks||[]).forEach(k=>{const off=+k.off||0;let d=evTaskDate(e,off),late=false;
+   if(iss&&d<=iss){if(off<=0&&e.date<=iss)return;if(off<=0){d=issDue<e.date?issDue:e.date;}else d=issDue>d?issDue:d;late=true;}
+   out.push({id:'sm'+e.id+'_'+k.id,role:k.role,kra:k.kra,name:k.name+' · '+smTitle(e),freq:'event',evidence:k.evidence||'',active:true,dates:[d],smm:e.id,off,final:off===maxOff,tname:k.name,late});});});
+ SMMC={sig,jobs:out};return out;
+}
+function smProg(e){
+ const gl=S.settings.goLive||'';const js=smmJobs().filter(j=>j.smm===e.id).sort((a,b)=>a.off-b.off);
+ const rows=js.map(j=>({j,d:j.dates[0],s:jStat(j,j.dates[0])}));
+ const live=rows.filter(x=>x.s!=='na');const done=live.filter(x=>x.s==='ontime'||x.s==='late').length;
+ const missed=live.filter(x=>x.s==='missed').length;const fin=rows.find(x=>x.j.final);
+ const published=!!(fin&&(fin.s==='ontime'||fin.s==='late'));
+ const cur=live.find(x=>!(x.s==='ontime'||x.s==='late'));
+ return{rows,total:live.length,done,missed,published,cur,};
+}
+function smStatus(e){
+ if(e._q)return e.state==='returned'?{t:'Sent back by Head of Sales',c:'p-red'}:{t:'Awaiting Head of Sales approval',c:'p-amber'};
+ if(e.status==='cancelled')return{t:'Cancelled',c:'p-red'};
+ if(!e.date)return{t:'Date pending',c:'p-amber'};
+ const p=smProg(e);if(!p.total)return{t:'No steps',c:''};
+ if(p.published)return{t:'Published',c:'p-green'};
+ if(p.missed)return{t:'Overdue · '+(p.cur?p.cur.j.tname:''),c:'p-red'};
+ return{t:p.cur?p.cur.j.tname:'In progress',c:'p-amber'};
+}
+const smPill=e=>{const s=smStatus(e);return`<span class="pill ${s.c}">${esc(s.t)}</span>`;};
+const smMonthOf=e=>(e.date||e.month||'').slice(0,7);
+const smCanPlan=()=>isHos()||ME.role==='dscm';
+const smQueue=()=>Object.keys(S.smmq||{}).map(k=>Object.assign({id:k,_q:true},S.smmq[k])).filter(q=>q.state==='pending'||q.state==='returned');
+const smFind=id=>(S.settings.smm||[]).find(x=>x.id===id)||(S.smmq&&S.smmq[id]&&S.smmq[id].state!=='approved'?Object.assign({id,_q:true},S.smmq[id]):null);
+const smAll=()=>(S.settings.smm||[]).concat(smQueue());
+const smSorted=()=>smAll().slice().sort((a,b)=>(a.date||a.month+'-99').localeCompare(b.date||b.month+'-99'));
+function smGrid(m,es){
+ const[y,mm]=m.split('-').map(Number);const first=new Date(y,mm-1,1),sd=(first.getDay()+6)%7,days=new Date(y,mm,0).getDate();let h='<div class="calg">'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="cdh">${d}</div>`).join('');
+ for(let i=0;i<sd;i++)h+='<div class="cd off"></div>';
+ for(let d=1;d<=days;d++){const ds=`${m}-${pad(d)}`;const dt=new Date(y,mm-1,d);const x=es.filter(e=>e.date===ds&&e.status!=='cancelled');const hol=!isWork(dt);
+  h+=`<div class="cd${hol?' hol':''}${ds===today()?' tod':''}"><div class="dn">${d}</div>${x.map(e=>{const st=smStatus(e);return`<div class="evchip" style="background:${smTypeCol(e.type)};${e._q?'opacity:.55;border:2px dashed #fff;':''}${st.c==='p-red'&&!e._q?'outline:2px solid #B3261E;':''}${st.t==='Published'?'opacity:.6;':''}" onclick="smOpen('${e.id}')" title="${esc(smTitle(e))} — ${esc(st.t)}">${esc(smTitle(e))}</div>`;}).join('')}</div>`;}
+ return h+'</div>';
+}
+function rSmm(){
+ const hos=isHos(),m=smMonth;const all=smSorted(),es=all.filter(e=>smMonthOf(e)===m);
+ let h=`<div class="row"><h2 style="margin:0">SMMBC — Social Media Marketing &amp; Branding Calendar</h2><span class="sp"></span><input type="month" value="${m}" onchange="smMonth=this.value;render()">${smCanPlan()?`<button class="btn gold" onclick="smNew()">+ Add entry</button><button class="btn sec" onclick="smImportOpen()">Paste several</button>`:''}<button class="btn sec noprint" onclick="saveViewToNexus()">Save to Nexus</button></div>
+ <div class="subtabs"><button class="${smSub==='cal'?'on':''}" onclick="smSub='cal';render()">Calendar</button><button class="${smSub==='dash'?'on':''}" onclick="smSub='dash';render()">KPI dashboard</button><button class="${smSub==='exp'?'on':''}" onclick="smSub='exp';render()">Needs attention</button>${smCanPlan()?`<button class="${smSub==='q'?'on':''}" onclick="smSub='q';render()">${hos?'Awaiting approval':'My submissions'}${smQueue().length?' <span class="pill p-red">'+smQueue().length+'</span>':''}</button>`:''}${hos?`<button class="${smSub==='types'?'on':''}" onclick="smSub='types';render()">Content types &amp; steps</button>`:''}</div>`;
+ if(smSub==='types'&&hos)return h+rSmmTypes();
+ if(smSub==='dash')return h+rSmmDash(m,es);
+ if(smSub==='exp')return h+rSmmAttn();
+ if(smSub==='q'&&smCanPlan())return h+rSmmQueue();
+ const live=es.filter(e=>!e._q&&e.status!=='cancelled'),pr=live.map(smProg);
+ const pub=pr.filter(p=>p.published).length,od=pr.reduce((a,p)=>a+p.missed,0);
+ h+=`<p class="small muted">${ME.role==='dscm'?'You can prepare the calendar: every entry you save goes to the Head of Sales for approval and the steps are created only once approved. After approval you cannot change an entry or its steps; you can still add new entries (they also need approval). Changes to approved entries are made from the admin profile. ':''}${hos?'Plan each month here: pick the content type (the KPI, e.g. Podcast), add the subheading for the month (e.g. <i>with Mr Piyush, Head of Railways</i>), the division and the platforms. ':''}Every entry creates its own production-to-publish steps (draft → compliance → approval → scheduled → published) for the Digital Division. They appear in <b>My work</b> and <b>Checklists</b>, feed the KRA scores, and any late step shows under <b>Needs attention</b> so it can be expedited.</p>
+ <div class="grid g5" style="margin-bottom:12px"><div class="card stat"><div class="n">${live.length}</div><div class="l">entries in ${monthLabel(m)}</div></div><div class="card stat"><div class="n">${pub}</div><div class="l">published</div></div><div class="card stat"><div class="n">${live.length-pub}</div><div class="l">still in pipeline</div></div><div class="card stat ${od?'warn':''}"><div class="n">${od}</div><div class="l">overdue steps</div></div></div>
+ <div class="card">${smGrid(m,es)}<div class="small muted" style="margin-top:6px">${smmTypes().map(t=>`<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${smTypeCol(t.id)};margin:0 4px 0 10px"></span>${esc(t.short)}`).join('')} · red outline = a step is overdue · faded = published</div></div>
+ <div class="card tw" style="margin-top:12px"><table><tr><th>Date</th><th>KPI / type</th><th>Subheading</th><th>Division</th><th>Platforms</th><th>Pipeline</th><th>Steps</th><th></th></tr>${es.length?es.map(e=>{const t=smType(e.type)||{},p=smProg(e);return`<tr class="${e.status==='cancelled'?'muted':''}"><td>${e.date?fmtD(e.date):'<span class="pill p-amber">date pending</span>'}</td><td><b style="color:${smTypeCol(e.type)}">${esc(t.short||'?')}</b></td><td class="click" onclick="smOpen('${e.id}')"><b>${esc(e.title||'(add subheading)')}</b></td><td class="small">${esc(e.division||'—')}</td><td class="small">${esc((e.platforms||[]).join(', ')||'—')}</td><td>${smPill(e)}</td><td class="small">${e.status==='cancelled'||e._q?'—':p.done+'/'+p.total}</td><td><button class="btn sm sec" onclick="smOpen('${e.id}')">${hos||(e._q&&e.state==='returned'&&ME.role==='dscm')?'Open / edit':'View steps'}</button></td></tr>`;}).join(''):`<tr><td colspan="8" class="muted">Nothing planned for ${monthLabel(m)} yet.${hos?' Click <b>+ Add entry</b>.':''}</td></tr>`}</table></div>`;
+ return h;
+}
+function rSmmDash(m,es){
+ const live=es.filter(e=>!e._q&&e.status!=='cancelled');
+ const row=t=>{const x=live.filter(e=>e.type===t.id),pr=x.map(smProg);const pub=pr.filter(p=>p.published).length,od=pr.reduce((a,p)=>a+p.missed,0);
+  const js=smmJobs().filter(j=>x.some(e=>e.id===j.smm)),st=js.map(j=>jStat(j,j.dates[0])).filter(s=>['ontime','late','missed'].includes(s));
+  const ot=st.length?Math.round(st.filter(s=>s==='ontime').length/st.length*100):null;
+  return{t,n:x.length,pub,od,ot,target:+t.target||0};};
+ const rows=smmTypes().map(row);
+ let h=`<div class="card tw" style="margin-top:10px"><h3>KPI by content type — ${monthLabel(m)}</h3><table><tr><th>KPI</th><th>Planned</th><th>Monthly target</th><th>Published</th><th>Plan vs target</th><th>Steps on time</th><th>Overdue steps</th></tr>${rows.map(r=>`<tr><td><b style="color:${smTypeCol(r.t.id)}">${esc(r.t.kpi||r.t.name)}</b></td><td>${r.n}</td><td>${r.target||'—'}</td><td>${r.pub}</td><td>${r.target?`<div class="bar"><i style="width:${Math.min(100,r.n/r.target*100)}%;background:${r.n>=r.target?'var(--green)':'var(--amber)'}"></i></div><div class="small muted">${r.n} of ${r.target} planned${r.n<r.target?' · <span class="warnline">short by '+(r.target-r.n)+'</span>':''}</div>`:'—'}</td><td>${r.ot==null?'—':r.ot+'%'}</td><td>${r.od?'<b class="warnline">'+r.od+'</b>':0}</td></tr>`).join('')}</table></div>`;
+ const by=(f)=>{const o={};live.forEach(e=>f(e).forEach(k=>{const q=o[k]=o[k]||{n:0,pub:0};q.n++;if(smProg(e).published)q.pub++;}));return Object.entries(o).sort((a,b)=>b[1].n-a[1].n);};
+ const tb=(title,arr)=>`<div class="card"><h3>${title}</h3><table><tr><th></th><th>Planned</th><th>Published</th></tr>${arr.map(([k,q])=>`<tr><td>${esc(k)}</td><td>${q.n}</td><td>${q.pub}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">—</td></tr>'}</table></div>`;
+ h+=`<div class="grid g2" style="margin-top:12px">${tb('By platform',by(e=>e.platforms&&e.platforms.length?e.platforms:['(no platform set)']))}${tb('By division',by(e=>[e.division||'(not set)']))}</div>`;
+ return h;
+}
+function rSmmAttn(){
+ const t=today(),lim=ymd(new Date(Date.now()+7*864e5));
+ const list=smmJobs().filter(j=>{const d=j.dates[0],s=jStat(j,d);return ['missed','due','today'].includes(s)||(s==='upcoming'&&d<=lim);}).sort((a,b)=>a.dates[0].localeCompare(b.dates[0]));
+ const od=list.filter(j=>['missed','due'].includes(jStat(j,j.dates[0]))).length;
+ return`<p class="small muted" style="margin-top:10px">Steps that are overdue, due today, or due in the next 7 days, oldest first. Tick them here as they finish; the Head of Sales or DSCM can expedite a step.</p><div class="grid g5" style="margin-bottom:10px"><div class="card stat ${od?'warn':''}"><div class="n">${od}</div><div class="l">overdue steps</div></div><div class="card stat"><div class="n">${list.length-od}</div><div class="l">due soon</div></div></div>${list.length?list.map(j=>`<div class="small muted" style="margin:6px 0 2px">${esc(ROLES[j.role])} · ${esc(j.kra)}</div>${jobLine(j,j.dates[0],j.role)}`).join(''):'<div class="card muted">Nothing overdue or due soon. 👍</div>'}`;
+}
+function rSmmQueue(){
+ const hos=isHos();const q=smQueue().sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+ return`<p class="small muted" style="margin-top:10px">${hos?'Entries prepared by the DSCM wait here. Approve to put them on the calendar and create their steps, or send back with a reason. You can also open one and edit it before approving.':'Entries you have submitted. They go live when the Head of Sales approves. If one is sent back you can correct and re-submit it.'}</p>
+ <div class="card tw"><table><tr><th>Publish date</th><th>KPI / type</th><th>Subheading</th><th>Division</th><th>Platforms</th><th>Status</th><th></th></tr>${q.length?q.map(e=>`<tr><td>${e.date?fmtD(e.date):'—'}</td><td><b style="color:${smTypeCol(e.type)}">${esc((smType(e.type)||{}).short||'?')}</b></td><td><b>${esc(e.title)}</b><div class="small muted">by ${esc(e.byName||'')} · ${esc((e.at||'').slice(0,10))}</div>${e.state==='returned'?`<div class="small warnline">Sent back: ${esc(e.note||'')}</div>`:''}</td><td class="small">${esc(e.division||'—')}</td><td class="small">${esc((e.platforms||[]).join(', ')||'—')}</td><td>${smPill(e)}</td><td style="white-space:nowrap"><button class="btn sm sec" onclick="smOpen('${e.id}')">${hos||e.state==='returned'?'Open / edit':'View'}</button>${hos&&e.state==='pending'?` <button class="btn sm ok" onclick="smApprove('${e.id}')">Approve</button> <button class="btn sm danger" onclick="smReturn('${e.id}')">Send back</button>`:''}</td></tr>`).join(''):'<tr><td colspan="7" class="muted">Nothing waiting.</td></tr>'}</table></div>`;
+}
+async function smQPut(id,data){const{error}=await nexus.from('dd_kv').upsert({key:'smmq:'+id,data});if(error)throw error;S.smmq[id]=data;}
+async function smApprove(id){if(!isHos())return;const q=S.smmq[id];if(!q)return;
+ const e={id,type:q.type,date:q.date||'',month:q.month||'',title:q.title,division:q.division||'',platforms:q.platforms||[],status:'planned',note:q.note||'',preparedBy:q.byName||'',approvedBy:ME.name||'',approvedAt:nowStr()};
+ try{smPersist(e);await saveCfgNow(true);await smQPut(id,Object.assign({},q,{state:'approved',approvedAt:nowStr(),approvedBy:ME.name}));try{nexusLogEvent(CTX.profile,'dd_smmbc_approved',{id});}catch(x){}toast('Approved — steps created');closeModal();render();}catch(x){dbErr(x);}}
+async function smReturn(id){if(!isHos())return;const q=S.smmq[id];if(!q)return;const n=prompt('Reason for sending back (the DSCM will see this):','');if(n===null)return;if(!n.trim()){alert('A reason is required.');return;}
+ try{await smQPut(id,Object.assign({},q,{state:'returned',note:n.trim()}));try{nexusLogEvent(CTX.profile,'dd_smmbc_returned',{id});}catch(x){}toast('Sent back');closeModal();render();}catch(x){dbErr(x);}}
+/* ---- entry form ---- */
+function smNew(){if(!smCanPlan())return;smEdit({id:uid(),type:(smmTypes()[0]||{}).id,date:'',month:smMonth,title:'',division:'',platforms:[],link:'',status:'planned',note:''},true);}
+function smOpen(id){const e=smFind(id);if(e)smEdit(e,false);}
+function smEdit(e,isNew){
+ const hos=isHos(),mine=ME.role==='dscm'&&(isNew||(e._q&&e.state==='returned')),canEdit=hos||mine;SMOPEN={id:e.id,isNew,canEdit};editing={sm:1};const ro=canEdit?'':'disabled';
+ const divs=['Omega Financial (all)'].concat(S.settings.departments||[]);
+ $('#mbox').innerHTML=`<div style="width:820px;max-width:100%"><div class="row"><h2 style="margin:0">${isNew?'Add SMMBC entry':esc(smTitle(e))}</h2><span class="sp"></span><button class="btn sec" onclick="closeModal()">Close</button></div>
+ <div class="form" style="margin-top:10px">
+ <label>KPI / content type<select id="sm_type" ${ro} onchange="smDrawTasks(true)">${opt(smmTypes().map(t=>[t.id,t.name]),e.type)}</select></label>
+ <label>Publish date<input type="date" id="sm_date" ${ro} value="${esc(e.date||'')}" onchange="smDrawTasks(true)"></label>
+ <label class="full">Subheading for the month <span class="small muted">(e.g. with Mr Piyush, Head of Railways)</span><input id="sm_title" ${ro} value="${esc(e.title||'')}" placeholder="What is this item about / who is it with"></label>
+ <label>Division / department<select id="sm_div" ${ro}><option value="">— choose —</option>${opt(divs,e.division||'')}</select></label>
+ <label>Status<select id="sm_status" ${ro}>${opt([['planned','Planned'],['cancelled','Cancelled']],e.status)}</select></label>
+ <div class="full"><span class="small muted">Platforms</span><div class="row" style="gap:12px;flex-wrap:wrap">${SMMP.map(p=>`<label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" class="sm_pl" value="${esc(p)}" ${ro} ${(e.platforms||[]).includes(p)?'checked':''}> ${esc(p)}</label>`).join('')}</div></div>
+ <label>Month <span class="small muted">(only if date not fixed)</span><input type="month" id="sm_month" ${ro} value="${esc(e.month||'')}"></label>
+ <label class="full">Notes<textarea id="sm_note" ${ro}>${esc(e.note||'')}</textarea></label></div>
+ ${e._q&&e.state==='returned'?`<p class="small warnline">Sent back by the Head of Sales: ${esc(e.note||'')}</p>`:''}${e._q&&e.state==='pending'&&!hos?'<p class="small muted">Submitted — waiting for the Head of Sales.</p>':''}${!canEdit&&!e._q?'<p class="small muted">Approved entries can be changed only from the admin profile.</p>':''}
+ ${canEdit?`<div class="row" style="margin-top:10px"><button class="btn gold" onclick="smSave()">${hos?(e._q?'Save &amp; approve':'Save'):'Submit to Head of Sales for approval'}</button>${hos&&e._q&&e.state==='pending'?'<button class="btn danger" onclick="smReturn(\''+e.id+'\')">Send back</button>':''}<span class="sp"></span>${hos&&!isNew?'<button class="btn danger" onclick="smDelete()">Delete entry</button>':''}</div>`:''}
+ <div id="smtasks"></div></div>`;
+ $('#modal').style.display='flex';$('#modal').scrollTop=0;smDrawTasks();
+}
+function smDrawTasks(preview){
+ const box=document.getElementById('smtasks');if(!box||!SMOPEN)return;
+ const e=smFind(SMOPEN.id);const typeId=preview?v('sm_type'):(e?e.type:v('sm_type'));const t=smType(typeId);const date=preview?v('sm_date'):(e?e.date:'');
+ if(!t){box.innerHTML='';return;}
+ let h=`<h3 style="margin:16px 0 4px">Steps — ${esc(t.name)}</h3>`;
+ if(!date){box.innerHTML=h+'<p class="small muted">Set the publish date and save: the steps and due dates below are created once approved.</p>'+evTaskPreview(t,null);return;}
+ if(preview||!e||e._q||!smmJobs().some(j=>j.smm===e.id)){box.innerHTML=h+'<p class="small muted">Preview — these steps are created once the Head of Sales approves.</p>'+evTaskPreview(t,date);return;}
+ const p=smProg(e);
+ h+=`<p class="small muted">Status: ${smPill(e)} · ${p.done} of ${p.total} steps done. Each tick counts in the scheduled-job score of its KRA.</p>`;
+ h+=smmJobs().filter(j=>j.smm===e.id).sort((a,b)=>a.dates[0].localeCompare(b.dates[0])).map(j=>`<div style="margin-bottom:2px"><span class="small muted">${esc(ROLES[j.role])} · ${j.off<0?Math.abs(j.off)+' day(s) before':j.off>0?j.off+' day(s) after':'publish day'}</span></div>`+jobLine(Object.assign({},j,{name:j.tname+(j.late?' (catch-up: entry added after the usual date)':'')}),j.dates[0],j.role)).join('');
+ box.innerHTML=h;
+}
+function smCollect(){const e={id:SMOPEN.id,type:v('sm_type'),date:v('sm_date')||'',month:v('sm_month')||'',title:(v('sm_title')||'').trim(),division:v('sm_div')||'',platforms:[...document.querySelectorAll('.sm_pl')].filter(x=>x.checked).map(x=>x.value),status:v('sm_status'),note:v('sm_note')||''};if(e.date)e.month=e.date.slice(0,7);const o=(S.settings.smm||[]).find(x=>x.id===e.id);if(o&&o.issued)e.issued=o.issued;return e;}
+async function smSave(){if(!SMOPEN||!SMOPEN.canEdit)return;const e=smCollect();if(!e.type){alert('Pick a content type.');return;}if(!e.date&&!e.month){alert('Enter the publish date, or at least the month.');return;}if(!e.title){alert('Add the subheading (what this item is about or who it is with).');return;}
+ if(!isHos()){const q=S.smmq[e.id];const d=Object.assign({},e,{state:'pending',note:'',by:ME.id,byName:ME.name,at:nowStr()});if(q&&q.state!=='returned'){alert('This entry is no longer editable.');return;}try{await smQPut(e.id,d);try{nexusLogEvent(CTX.profile,'dd_smmbc_submitted',{id:e.id});}catch(x){}toast('Sent to Head of Sales for approval');closeModal();render();}catch(x){dbErr(x);}return;}
+ const old=(S.settings.smm||[]).find(x=>x.id===e.id);
+ if(old&&old.date&&e.date!==old.date&&Object.keys(S.jobs).some(k=>k.indexOf('sm'+e.id+'_')===0)&&!confirm('The date is changing. Steps already ticked are tied to the old dates and will need ticking again. Continue?'))return;
+ const wasQ=S.smmq[e.id]&&S.smmq[e.id].state!=='approved'&&!old;
+ smPersist(e);if(wasQ){try{await saveCfgNow(true);await smQPut(e.id,Object.assign({},S.smmq[e.id],{state:'approved',approvedAt:nowStr(),approvedBy:ME.name}));}catch(x){dbErr(x);}}toast(wasQ?'Saved and approved':'Saved');closeModal();render();}
+function smPersist(e){const L=S.settings.smm=S.settings.smm||[];if(e.date&&!e.issued)e.issued=today();const i=L.findIndex(x=>x.id===e.id);if(i>=0)L[i]=e;else L.push(e);SMMV++;EVV++;save();}
+async function smDelete(){if(!isHos())return;const q=S.smmq[SMOPEN.id];if(q&&q.state!=='approved'&&!(S.settings.smm||[]).some(x=>x.id===SMOPEN.id)){if(!confirm('Delete this submission?'))return;try{const{error}=await nexus.from('dd_kv').delete().eq('key','smmq:'+SMOPEN.id);if(error)throw error;delete S.smmq[SMOPEN.id];closeModal();render();}catch(x){dbErr(x);}return;}const e=(S.settings.smm||[]).find(x=>x.id===SMOPEN.id);if(!e||!confirm('Delete this entry and its steps? To keep the record, set the status to Cancelled instead.'))return;S.settings.smm=S.settings.smm.filter(x=>x.id!==e.id);SMMV++;EVV++;save();closeModal();render();}
+function smImportOpen(){if(!smCanPlan())return;editing={sm:1};SMOPEN=null;$('#mbox').innerHTML=`<div style="width:760px;max-width:100%"><div class="row"><h2 style="margin:0">Paste several SMMBC entries</h2><span class="sp"></span><button class="btn sec" onclick="closeModal()">Close</button></div><p class="small muted">One per line: <b>date | type | subheading | division | platforms</b>. Types: ${smmTypes().map(t=>esc(t.short)).join(', ')}. Platforms separated by commas. Example:<br><code>18-12-2026 | Podcast | with Mr Piyush, Head of Railways | Railways | YouTube, Instagram, Podcast apps</code></p><textarea id="sm_paste" style="width:100%;height:180px"></textarea><div class="row" style="margin-top:10px"><button class="btn gold" onclick="smImport()">Add these entries</button></div></div>`;$('#modal').style.display='flex';}
+async function smImport(){if(!smCanPlan())return;const lines=(v('sm_paste')||'').split('\n').map(s=>s.trim()).filter(Boolean);const bad=[];let n=0;const T=smmTypes();let QUEUEIMP=[];
+ lines.forEach((ln,i)=>{const c=ln.split(/\s*\|\s*|\t/);const date=pedDate(c[0]);const key=(c[1]||'').toLowerCase();const t=T.find(x=>x.id===key||(x.short||'').toLowerCase()===key||x.name.toLowerCase().indexOf(key)===0&&key);
+  if(!date||!t||!(c[2]||'').trim()){bad.push(i+1);return;}
+  const pl=(c[4]||'').split(/[,;+]/).map(x=>x.trim().toLowerCase()).filter(Boolean).map(x=>SMMP.find(p=>p.toLowerCase().indexOf(x)===0||x.indexOf(p.toLowerCase().split(' ')[0])===0)).filter(Boolean);
+  const dv=(c[3]||'').trim();const dd=(S.settings.departments||[]).find(d=>d.toLowerCase()===dv.toLowerCase())||dv;
+  const ent={id:uid(),type:t.id,date,month:date.slice(0,7),title:c[2].trim(),division:dd,platforms:[...new Set(pl)],status:'planned',note:''};
+  if(isHos()){ent.issued=today();(S.settings.smm=S.settings.smm||[]).push(ent);}else QUEUEIMP.push(ent);n++;});
+ if(isHos()&&n){SMMV++;EVV++;save();}
+ if(!isHos()&&QUEUEIMP.length){try{for(const ent of QUEUEIMP)await smQPut(ent.id,Object.assign({},ent,{state:'pending',note:'',by:ME.id,byName:ME.name,at:nowStr()}));}catch(x){dbErr(x);}QUEUEIMP=[];}
+ if(bad.length)alert(n+' entry(ies) added. Lines not understood (need date, type and subheading): '+bad.join(', '));
+ closeModal();render();toast(isHos()?n+' entry(ies) added':n+' entry(ies) sent to Head of Sales for approval');}
+/* ---- types editor ---- */
+function rSmmTypes(){
+ const roles=[['dscm',ROLES.dscm],['rbe',ROLES.rbe],['brand',ROLES.brand]];
+ let h=`<p class="small muted">Each content type is a KPI (e.g. Podcast) with its own step list, owners and KRA links. <b>Days</b>: negative = before the publish date, 0 = publish day, positive = after. The last step (largest day) marks the item as Published. Changes apply to all entries of that type.</p><div class="row"><span class="sp"></span><button class="btn sec" onclick="addRow('settings.smmTypes',{id:'t'+uid(),name:'New content type',short:'New',kpi:'New items published',target:0,tasks:[]})">+ Content type</button></div>`;
+ smmTypes().forEach((t,i)=>{const b=`settings.smmTypes.${i}`;const used=(S.settings.smm||[]).filter(e=>e.type===t.id).length;
+  h+=`<div class="card" style="margin-top:12px"><div class="row"><label class="small" style="flex:1">Type name${I(b+'.name','text','100%')}</label><label class="small">Short name${I(b+'.short','text','100px')}</label><label class="small">KPI label${I(b+'.kpi','text','170px')}</label><label class="small">Monthly target${I(b+'.target','n','70px')}</label><span class="small muted">${used} entry(ies)</span>${used?'':`<button class="x" onclick="delRow('settings.smmTypes',${i})">✕</button>`}</div>
+  <div class="tw"><table><tr><th style="width:150px">Who</th><th style="width:210px">KRA</th><th style="width:80px">Days</th><th>Step</th><th>Evidence expected</th><th style="width:30px"></th></tr>${(t.tasks||[]).map((k,j)=>{const p=b+'.tasks.'+j;return`<tr><td>${SEL(p+'.role',roles,true)}</td><td>${SEL(p+'.kra',kraCodes(k.role),true)}</td><td>${I(p+'.off','n','70px')}</td><td>${I(p+'.name','text','100%')}</td><td>${I(p+'.evidence','text','100%')}</td><td><button class="x" onclick="delRow('${b}.tasks',${j})">✕</button></td></tr>`;}).join('')}</table></div>
+  <button class="btn sm sec" style="margin-top:6px" onclick="addRow('${b}.tasks',{id:'t'+uid(),role:'rbe',kra:'${((S.settings.kras.rbe||[])[0]||{}).code||''}',off:-3,name:'New step',evidence:''})">+ Step</button></div>`;});
+ return h;
+}
+function ovSmm(){
+ const m=thisMonth(),es=(S.settings.smm||[]).filter(e=>smMonthOf(e)===m&&e.status!=='cancelled');if(!(S.settings.smm||[]).length&&!smQueue().length)return'';
+ const pr=es.map(smProg),pub=pr.filter(p=>p.published).length,od=pr.reduce((a,p)=>a+p.missed,0);
+ const t=today();const up=smSorted().filter(e=>!e._q&&e.status!=='cancelled'&&e.date>=t&&!smProg(e).published).slice(0,5);
+ return`<div class="card" style="margin-top:14px"><div class="row"><h3 style="margin:0">SMMBC — ${monthLabel(m)}</h3><span class="sp"></span><button class="btn sm sec" onclick="go('smm')">Open calendar</button></div>
+ <div class="grid g5" style="margin:8px 0"><div class="card stat clk" onclick="go('smm')"><div class="n">${es.length}</div><div class="l">planned this month</div></div><div class="card stat"><div class="n">${pub}</div><div class="l">published</div></div><div class="card stat ${od?'warn':''} clk" onclick="smSub='exp';go('smm');smSub='exp';render()"><div class="n">${od}</div><div class="l">overdue steps</div></div>${(isHos()||ME.role==='dscm')?`<div class="card stat ${pendingCount('smm')?'warn':''} clk" onclick="smSub='q';go('smm');smSub='q';render()"><div class="n">${pendingCount('smm')}</div><div class="l">${isHos()?'awaiting your approval':'sent back to you'}</div></div>`:''}</div>
+ ${up.length?`<div class="tw"><table><tr><th>Publish date</th><th>KPI</th><th>Subheading</th><th>Platforms</th><th>Pipeline</th></tr>${up.map(e=>`<tr class="click" onclick="smOpen('${e.id}')"><td>${fmtD(e.date)}</td><td><b style="color:${smTypeCol(e.type)}">${esc((smType(e.type)||{}).short||'')}</b></td><td>${esc(e.title)}</td><td class="small">${esc((e.platforms||[]).join(', '))}</td><td>${smPill(e)}</td></tr>`).join('')}</table></div>`:'<div class="muted small">Nothing coming up.</div>'}</div>`;
+}
+
 /* ===================== Project plans (tasks under a project) ===================== */
 let PJC={sig:'',jobs:[]},projOpen=null,PED=null;
 const PWL={1:'Normal',2:'Important',3:'Critical'};
