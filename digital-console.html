@@ -101,7 +101,7 @@ footer{text-align:center;color:var(--muted);font-size:11.5px;padding:20px}
 </head>
 <body>
 <header>
-  <div><h1 id="hTitle">Digital Division Console</h1><div class="sub">Digital Systems · Resource Building · Brand Division — every score measured from recorded work</div></div>
+  <div><h1 id="hTitle">Digital Division Console</h1><div class="sub">Digital Systems · Resource Building · Brand Division — every score measured from recorded work · <span style="opacity:.7">build 21-Dec-b</span></div></div>
   <div class="hos" id="hHos"></div>
 </header>
 <nav id="nav"></nav>
@@ -497,7 +497,7 @@ function rOverview(){
   <div class="card"><h3>Scheduled jobs this month</h3>${['dscm','rbe','brand'].map((r,i)=>{const s=sj[i];const tot=Math.max(1,s.ontime+s.late+s.missed+s.open);return`<div class="hb clk" onclick="drill('jobs','${r}')"><span>${ROLES[r]}</span><div class="t"><i style="width:${s.ontime/tot*100}%;background:#2E8B57"></i><i style="width:${s.late/tot*100}%;background:#E3A008"></i><i style="width:${s.missed/tot*100}%;background:#C62828"></i><i style="width:${s.open/tot*100}%;background:#C5CED8"></i></div><b style="text-align:right">${s.score??'—'}%</b></div>`;}).join('')}<div class="legend small"><span style="color:#2E8B57">■ on time</span><span style="color:#E3A008">■ late</span><span style="color:#C62828">■ missed</span><span style="color:#8a97a5">■ due, not yet done</span></div></div>
   <div class="card"><h3>Open requests & tickets <span class="small muted">(red = overdue)</span></h3>${hbars(logRows,Math.max(1,...logRows.map(r=>r.v)))}</div></div>`;
  h+=`<div class="grid g2" style="margin-top:14px"><div class="card"><h3>Overdue requests & tickets</h3>${od.length?`<div class="tw"><table><tr><th>ID</th><th>Item</th><th>Owner</th><th>Days over</th><th></th></tr>${od.sort((a,b)=>daysOver(b)-daysOver(a)).slice(0,12).map(i=>`<tr><td class="click" onclick="openItem('${i.id}')"><b>${i.id}</b></td><td>${esc(i.title)}${i.expedite&&!i.expedite.cleared?' <span class="pill p-red">expedited</span>':''}</td><td>${esc(pname(ownerRole(i)))}</td><td><span class="pill p-red">${daysOver(i)}</span></td><td>${canExpedite(ownerRole(i))&&!(i.expedite&&!i.expedite.cleared)?`<button class="btn sm danger" onclick="expediteItem('${i.id}')">Expedite</button>`:''}</td></tr>`).join('')}</table></div>`:'<div class="muted">No overdue items.</div>'}</div>
-  <div class="card"><h3>Projects needing attention</h3>${(red.length+amb.length)?`<table><tr><th>ID</th><th>Project</th><th>Stage</th><th>RAG</th></tr>${[...red,...amb].map(i=>`<tr class="click" onclick="openItem('${i.id}')"><td>${i.id}</td><td>${esc(i.title)}${i.blocker?`<div class="small warnline">${esc(i.blocker)}</div>`:''}</td><td>${stageP(i)}%</td><td>${ragPill(rag(i))}</td></tr>`).join('')}</table>`:'<div class="muted">All projects on track.</div>'}</div></div>`;
+  <div class="card clk" onclick="go('proj')" title="Open the Project Completion Tracker"><div class="row"><h3 style="margin:0">Projects needing attention</h3><span class="sp"></span><button class="btn sm sec" onclick="event.stopPropagation();go('proj')">All projects &rarr;</button></div>${(red.length+amb.length)?`<table><tr><th>ID</th><th>Project</th><th>Stage</th><th>RAG</th></tr>${[...red,...amb].map(i=>`<tr class="click" onclick="event.stopPropagation();${hasPlan(i)?'openProject':'openItem'}('${i.id}')"><td>${i.id}</td><td>${esc(i.title)}${i.blocker?`<div class="small warnline">${esc(i.blocker)}</div>`:''}</td><td>${stageP(i)}%</td><td>${ragPill(rag(i))}</td></tr>`).join('')}</table>`:'<div class="muted">'+(S.items.some(i=>i.isProject&&isOpen(i))?'All open projects are on track — click to view them.':'No open projects yet — click to open the Projects tab.')+'</div>'}</div></div>`;
  const snaps=Object.keys(S.snapshots).sort();
  h+=`<div class="card" style="margin-top:14px"><h3>Score trend (closed months)</h3>${snaps.length?trendSvg(snaps):'<div class="muted small">Close a month in KRA scorecards to build the trend.</div>'}</div>`;
  return h;
@@ -1326,7 +1326,8 @@ function ovProjects(){
   <td class="small">${pp?(pp.missed?'<span class="warnline">'+pp.missed+' missed</span>':'on track'):''}</td><td>${ragPill(rg)}</td></tr>`;}).join('');
  return`<div class="card" style="margin-top:14px"><div class="row"><h3 style="margin:0">Project progress (${list.length} open)</h3><span class="sp"></span><button class="btn sm sec" onclick="go('proj')">All projects</button></div>
  <p class="small muted" style="margin:4px 0 8px">Bar = work done from the project's task plan; the dark tick marks where it should be by today. Click a project for its timeline and performance.</p>
- ${list.length?`<div class="tw"><table><tr><th>ID</th><th>Project</th><th>Progress</th><th>Next task</th><th>Delays</th><th>RAG</th></tr>${rows}</table></div>`:'<div class="muted small">No open projects.</div>'}</div>`;
+ ${!list.length?`<div class="muted small" style="padding:6px 0">No open projects yet. A project appears here when you create it with <b>+ New project</b> (Projects tab), or when a request, campaign or development item has <b>Track on Project Completion Tracker</b> ticked.${isHos()?' <button class="btn sm gold" onclick="pedNew()">+ New project</button>':''}</div>`:''}
+ ${list.length?`<div class="tw"><table><tr><th>ID</th><th>Project</th><th>Progress</th><th>Next task</th><th>Delays</th><th>RAG</th></tr>${rows}</table></div>`:''}</div>`;
 }
 function ganttHtml(pp,i){
  const ds=[pp.start,pp.end,...pp.rows.map(x=>x.start),...pp.rows.map(x=>x.d)].filter(Boolean).sort();
