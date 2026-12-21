@@ -355,7 +355,7 @@ const jKey=(j,d)=>j.id+'|'+d;
 function graceEnd(j,d){const g=+S.settings.grace[j.freq]||0;return g?ymd(addWorkDays(pDate(d),g)):d;}
 function jStat(j,d){const r=S.jobs[jKey(j,d)];const lim=graceEnd(j,d);if(r&&r.na)return'na';if(r&&r.doneAt)return r.doneAt.slice(0,10)<=lim?'ontime':'late';const t=today();if(t>lim)return'missed';if(d>t)return'upcoming';return d===t?'today':'due';}
 const activeJobs=role=>allJobs().filter(j=>j.role===role&&j.active!==false);
-function schedStats(role,kra,m){const st={ontime:0,late:0,missed:0,na:0,open:0,total:0};activeJobs(role).filter(j=>!kra||j.kra===kra).forEach(j=>dueDates(j,m).forEach(d=>{const s=jStat(j,d);if(s==='upcoming')return;st.total++;if(s==='today'||s==='due')st.open++;else st[s]++;}));const n=st.ontime+st.late+st.missed;st.score=n?r1((st.ontime+st.late*S.settings.lateCredit/100)/n*100):null;st.judged=n;return st;}
+function schedStats(role,kra,m){const st={ontime:0,late:0,missed:0,na:0,open:0,total:0},w={ontime:0,late:0,missed:0};activeJobs(role).filter(j=>!kra||j.kra===kra).forEach(j=>dueDates(j,m).forEach(d=>{const s=jStat(j,d);if(s==='upcoming')return;st.total++;if(s==='today'||s==='due')st.open++;else st[s]++;if(w[s]!=null)w[s]+=(j.pw||1);}));const n=st.ontime+st.late+st.missed,wn=w.ontime+w.late+w.missed;st.score=wn?r1((w.ontime+w.late*S.settings.lateCredit/100)/wn*100):null;st.judged=n;return st;}
 const jSym={ontime:'✓',late:'L',missed:'✗',na:'–',today:'•',due:'!',upcoming:''};
 
 /* ===================== Items ===================== */
@@ -373,7 +373,7 @@ function withinTat(it){if(!isDone(it)||!it.closedAt||it.status==='Closed – no 
 function daysOver(it){const d=effDue(it);return d?Math.max(0,wdBetween(d,new Date())):0;}
 function genId(log,at){const p=LOGS[log].prefix,d=pDT(at)||new Date();const tag=p+'-'+String(d.getFullYear()).slice(2)+pad(d.getMonth()+1)+'-';const n=S.items.filter(i=>i.id.startsWith(tag)).map(i=>+i.id.slice(tag.length)||0);return tag+String((n.length?Math.max(...n):0)+1).padStart(3,'0');}
 const ownerRole=it=>LOGS[it.log].owner;
-function rag(it){if(isDone(it))return'Done';if(it.status==='Cancelled')return'Cancelled';const end=it.revisedEnd?eod(pDate(it.revisedEnd)):effDue(it);if(!end)return it.blocker?'Amber':'Green';const now=new Date();if(now>end)return'Red';const left=wdBetween(now,end);if(it.blocker||it.status==='On hold'||(left<=2&&stageP(it)<85))return'Amber';return'Green';}
+function rag(it){if(isDone(it))return'Done';if(it.status==='Cancelled')return'Cancelled';{const pp=projProg(it);if(pp&&pp.total){const e=it.revisedEnd?eod(pDate(it.revisedEnd)):(pp.end?eod(pDate(pp.end)):effDue(it));if(pp.done>=pp.total)return'Green';if(e&&new Date()>e)return'Red';if(pp.missed>=2||pp.var<=-25)return'Red';if(pp.missed>=1||it.blocker||it.status==='On hold'||pp.var<=-10)return'Amber';return'Green';}}const end=it.revisedEnd?eod(pDate(it.revisedEnd)):effDue(it);if(!end)return it.blocker?'Amber':'Green';const now=new Date();if(now>end)return'Red';const left=wdBetween(now,end);if(it.blocker||it.status==='On hold'||(left<=2&&stageP(it)<85))return'Amber';return'Green';}
 const ragPill=r=>`<span class="pill ${r==='Red'?'p-red':r==='Amber'?'p-amber':r==='Green'?'p-green':'p-navy'}">${r}</span>`;
 function setStageOf(it,idx,note){const prev=isDone(it);it.stage=idx;it.history=it.history||[];it.history.push({at:nowStr(),stage:stageN(it),note:note||'',by:S.actor,byName:ME.name});if(isDone(it)){if(!prev||!it.closedAt)it.closedAt=nowStr();if(it.expedite)it.expedite.cleared=nowStr();}else it.closedAt='';}
 
@@ -449,7 +449,7 @@ function header(){$('#hTitle').textContent=S.settings.org+' · Digital Division 
  $('#hHos').innerHTML=`<a href="dashboard.html" style="color:#C9D3DE;text-decoration:none">&larr; Nexus dashboard</a><br>Signed in: <b>${esc(nm)}</b> · ${esc(ROLES[ME.role]||'Requester')}${ME.head?' · Department head':''}${ME.dept?' ('+esc(ME.dept)+')':''}<br><button class="btn sm sec" style="margin-top:4px" onclick="reload();toast('Refreshed')">Refresh</button>`;
  $('#foot').textContent='Data is stored securely in Nexus. Every tick, approval and change carries the name of the person who made it and the server time.';}
 function nav(){$('#nav').innerHTML=tabKeys().map(k=>{const c=k==='appr'?pendingCount('appr'):k==='dept'?pendingCount('dept'):0;return`<button class="${tab===k?'on':''}" onclick="go('${k}')">${TABLBL[k]}${c?` <span class="pill p-red">${c}</span>`:''}</button>`;}).join('');}
-function go(t){tab=t;if(t!=='req')reqDone=null;render();window.scrollTo(0,0);}
+function go(t){if(t==='proj')projOpen=null;tab=t;if(t!=='req')reqDone=null;render();window.scrollTo(0,0);}
 function render(){header();nav();const keys=tabKeys();if(!keys.includes(tab))tab=keys[0];
  if(!READY){$('#view').innerHTML='<div class="card">Loading…</div>';return;}
  if(CFG_MISSING&&!isHos()){$('#view').innerHTML='<div class="card"><h2>Not set up yet</h2><p>The Digital Division Console has not been configured yet. Please ask the Head of Sales to open it once and then try again.</p></div>';return;}
@@ -483,6 +483,7 @@ function rOverview(){
   <div class="card stat clk ${exp.length?'warn':''}" onclick="drill('exp')"><div class="n">${exp.length}</div><div class="l">Expedited, still open</div></div>
   <div class="card stat clk ${pend.length?'warn':''}" onclick="go('appr')"><div class="n">${pend.length}</div><div class="l">Requests awaiting ${isHos()?'your':'Head of Sales'} approval</div></div>
  </div>`;
+ h+=ovProjects();
  h+=`<h3 style="margin-top:18px">Performance this month (live, measured) <span class="small muted" style="font-weight:400">— click any card, bar or box to see what is behind the number</span></h3><div class="grid g3">
   <div class="card clk" data-r="dscm" onclick="drill('person','dscm')"><div class="score"><div><div class="muted small">${esc(pname('dscm'))} · Division Head</div><div class="big">${sc.dscm.toFixed(1)}</div></div>${bandPill(sc.dscm)}</div>
    ${hbars([{l:`A · Own work (/${S.settings.weights.A})`,v:r1(sc.A),c:'var(--navy)',go:"event.stopPropagation();drill('part')"},{l:`B · Resource Bldg (/${S.settings.weights.B})`,v:r1(sc.B),c:'var(--gold)',go:"event.stopPropagation();drill('person','rbe')"},{l:`C · Brand (/${S.settings.weights.C})`,v:r1(sc.C),c:'var(--green)',go:"event.stopPropagation();drill('person','brand')"}],Math.max(S.settings.weights.A,S.settings.weights.B,S.settings.weights.C))}
@@ -587,7 +588,7 @@ function jobLine(j,d,role,opts={}){const s=jStat(j,d),r=S.jobs[jKey(j,d)]||{};co
  else if(s==='na')act=`<span class="pill">N/A — ${esc(r.naReason||'')}</span>`;
  else{if(S.actor===role||S.actor==='hos')act=`<button class="btn sm ok" onclick="doJob('${k}')">Mark done</button> <button class="btn sm sec" onclick="naJob('${k}')">N/A</button>`;if(canExpedite(role)&&!r.expedite)act+=` <button class="btn sm danger" onclick="expediteJob('${k}')">Expedite</button>`;}
  const flag=s==='missed'?'<span class="pill p-red">missed — still do it</span>':s==='due'?'<span class="pill p-amber">due, grace running</span>':s==='today'?'<span class="pill p-navy">due today</span>':'';
- return`<div class="task ${r.expedite&&!r.doneAt?'exp':''}"><div class="t"><b>${esc(j.name)}</b> ${flag}${r.expedite&&!r.doneAt?` <span class="pill p-red">expedited: ${esc(r.expedite.note||'')}</span>`:''}<div class="small muted">${j.freq==='event'?'Event task':FREQ[j.freq]} · ${esc(j.kra)} · due ${fmtD(d)}${j.evidence?' · Evidence: '+esc(j.evidence):''}${r.note?' · Note: '+esc(r.note):''}${r.returned?' · <span class="warnline">Sent back: '+esc(r.returned)+'</span>':''}</div></div><div>${act}</div></div>`;}
+ return`<div class="task ${r.expedite&&!r.doneAt?'exp':''}"><div class="t"><b>${esc(j.name)}</b> ${flag}${r.expedite&&!r.doneAt?` <span class="pill p-red">expedited: ${esc(r.expedite.note||'')}</span>`:''}<div class="small muted">${j.proj?'Project task':j.freq==='event'?'Event task':FREQ[j.freq]} · ${esc(j.kra)} · due ${fmtD(d)}${j.evidence?' · Evidence: '+esc(j.evidence):''}${r.note?' · Note: '+esc(r.note):''}${r.returned?' · <span class="warnline">Sent back: '+esc(r.returned)+'</span>':''}</div></div><div>${act}</div></div>`;}
 function rMy(){
  const role=canSeeTeam()?(myRole||(S.actor==='hos'?'dscm':S.actor)):ME.role;const m=thisMonth(),t=today();
  let h=`<div class="row"><h2>My work</h2><span class="sp"></span><div class="subtabs" style="margin:0">${canSeeTeam()?['dscm','rbe','brand'].map(r=>`<button class="${role===r?'on':''}" onclick="myRole='${r}';render()">${ROLES[r]}</button>`).join(''):''}</div></div>
@@ -639,7 +640,7 @@ function rChk(){
  const kras=S.settings.kras[role]||[];
  h+=`<div class="card tw"><table class="grid31"><tr><th style="text-align:left">Job</th>${Array.from({length:last},(_,i)=>`<th>${i+1}</th>`).join('')}<th>On time</th></tr>`;
  kras.forEach(kr=>{const js=activeJobs(role).filter(j=>j.kra===kr.code);if(!js.length)return;const ks=schedStats(role,kr.code,m);h+=`<tr><td colspan="${last+2}" style="text-align:left;padding-top:10px"><b>${esc(kr.code)} ${esc(kr.name)}</b> <span class="small muted">— KRA job score ${ks.score??'—'}%</span></td></tr>`;
-  js.forEach(j=>{const dd=dueDates(j,m);const mine={ontime:0,late:0,missed:0};dd.forEach(d=>{const x=jStat(j,d);if(mine[x]!=null)mine[x]++;});const n=mine.ontime+mine.late+mine.missed;h+=`<tr><td class="jn">${esc(j.name)} <span class="small muted">${j.freq==='event'?'Event task':FREQ[j.freq]}</span></td>${Array.from({length:last},(_,i)=>{const d=`${m}-${pad(i+1)}`;if(!dd.includes(d))return'<td></td>';const x=jStat(j,d);const r=S.jobs[jKey(j,d)]||{};return`<td><span class="c c-${x}" title="${esc(d+' · '+x+(r.verifiedAt?' · verified':'')+(r.note?' · '+r.note:''))}" onclick="cell('${jKey(j,d)}','${x}','${role}')">${jSym[x]}${r.verifiedAt?'':''}</span></td>`;}).join('')}<td><b>${n?Math.round((mine.ontime+mine.late*S.settings.lateCredit/100)/n*100)+'%':'—'}</b></td></tr>`;});});
+  js.forEach(j=>{const dd=dueDates(j,m);const mine={ontime:0,late:0,missed:0};dd.forEach(d=>{const x=jStat(j,d);if(mine[x]!=null)mine[x]++;});const n=mine.ontime+mine.late+mine.missed;h+=`<tr><td class="jn">${esc(j.name)} <span class="small muted">${j.proj?'Project task':j.freq==='event'?'Event task':FREQ[j.freq]}</span></td>${Array.from({length:last},(_,i)=>{const d=`${m}-${pad(i+1)}`;if(!dd.includes(d))return'<td></td>';const x=jStat(j,d);const r=S.jobs[jKey(j,d)]||{};return`<td><span class="c c-${x}" title="${esc(d+' · '+x+(r.verifiedAt?' · verified':'')+(r.note?' · '+r.note:''))}" onclick="cell('${jKey(j,d)}','${x}','${role}')">${jSym[x]}${r.verifiedAt?'':''}</span></td>`;}).join('')}<td><b>${n?Math.round((mine.ontime+mine.late*S.settings.lateCredit/100)/n*100)+'%':'—'}</b></td></tr>`;});});
  h+=`</table></div>`;
  const s=schedStats(role,null,m);
  h+=`<div class="card" style="margin-top:14px"><b>${monthLabel(m)} so far:</b> ${s.ontime} on time · ${s.late} late · ${s.missed} missed · ${s.na} not applicable · ${s.open} open → <b>${s.score??'—'}%</b> scheduled-job score.</div>`;
@@ -728,12 +729,13 @@ async function delItem(id){if(!confirm('Delete '+id+' permanently? This cannot b
 
 /* ===================== Projects ===================== */
 function rProjects(){
+ if(projOpen)return rProjDetail();
  const list=S.items.filter(i=>i.isProject&&i.status!=='Cancelled').sort((a,b)=>{const o={Red:0,Amber:1,Green:2,Done:3};return o[rag(a)]-o[rag(b)];});
  const c=r=>list.filter(i=>rag(i)===r).length;
  return`<div class="row"><h2>Project Completion Tracker</h2><span class="sp"></span><button class="btn sec noprint" onclick="saveViewToNexus()">Save to Nexus</button></div>
  <div class="grid g5" style="margin-bottom:14px">${['Red','Amber','Green','Done'].map(r=>`<div class="card stat ${r==='Red'&&c(r)?'warn':''}"><div class="n">${c(r)}</div><div class="l">${r}</div></div>`).join('')}</div>
  <p class="small muted">A project is any request, campaign or development item ticked "Track on Project Completion Tracker". Its % comes from its stage, so nobody estimates progress. Red: past end date · Amber: open blocker, on hold, or ≤2 working days left below 85% · Green: on plan.</p>
- <div class="card tw"><table><tr><th>ID</th><th>Project</th><th>Owner</th><th>Linked</th><th>Start</th><th>Planned end</th><th>Revised end</th><th>Stage</th><th>Next milestone</th><th>RAG</th><th></th></tr>${list.map(i=>{const d=effDue(i);return`<tr><td class="click" onclick="openItem('${i.id}')"><b>${i.id}</b></td><td>${esc(i.title)}${i.blocker?`<div class="small warnline">Blocker: ${esc(i.blocker)}</div>`:''}${i.expedite&&!i.expedite.cleared?' <span class="pill p-red">expedited</span>':''}</td><td class="small">${esc(pname(ownerRole(i)))}</td><td class="small">${esc(i.linked||'')}</td><td class="small">${fmtD(i.loggedAt)}</td><td class="small">${d?fmtD(ymd(d)):'—'}</td><td class="small">${fmtD(i.revisedEnd)}</td><td style="min-width:110px"><div class="small">${esc(stageN(i))} · ${stageP(i)}%</div><div class="bar"><i style="width:${stageP(i)}%"></i></div></td><td class="small">${esc(i.nextMilestone||'')}</td><td>${ragPill(rag(i))}</td><td>${isOpen(i)&&canExpedite(ownerRole(i))?`<button class="btn sm danger" onclick="expediteItem('${i.id}')">Expedite</button>`:''}</td></tr>`;}).join('')||'<tr><td colspan="11" class="muted">No projects yet.</td></tr>'}</table></div>`;
+ <div class="card tw"><table><tr><th>ID</th><th>Project</th><th>Owner</th><th>Linked</th><th>Start</th><th>Planned end</th><th>Revised end</th><th>Progress</th><th>Next milestone</th><th>RAG</th><th></th></tr>${list.map(i=>{const d=effDue(i);return`<tr><td class="click" onclick="openProject('${i.id}')"><b>${i.id}</b></td><td>${esc(i.title)}${i.blocker?`<div class="small warnline">Blocker: ${esc(i.blocker)}</div>`:''}${i.expedite&&!i.expedite.cleared?' <span class="pill p-red">expedited</span>':''}</td><td class="small">${esc(pname(ownerRole(i)))}</td><td class="small">${esc(i.linked||'')}</td><td class="small">${fmtD(i.loggedAt)}</td><td class="small">${d?fmtD(ymd(d)):'—'}</td><td class="small">${fmtD(i.revisedEnd)}</td><td style="min-width:150px">${(()=>{const pp=projProg(i);return pp?`<div class="small"><b>${pp.pct}%</b> · plan ${pp.plan}% · ${pp.done}/${pp.total} tasks${pp.missed?' · <span class="warnline">'+pp.missed+' missed</span>':''}</div>${progBar(pp)}<div class="small muted">${esc(stageN(i))}</div>`:`<div class="small">${esc(stageN(i))} · ${stageP(i)}%</div><div class="bar"><i style="width:${stageP(i)}%"></i></div><div class="small muted">no task plan</div>`;})()}</td><td class="small">${esc(i.nextMilestone||'')}</td><td>${ragPill(rag(i))}</td><td style="white-space:nowrap"><button class="btn sm sec" onclick="openProject('${i.id}')">Plan &amp; timeline</button> ${isOpen(i)&&canExpedite(ownerRole(i))?`<button class="btn sm danger" onclick="expediteItem('${i.id}')">Expedite</button>`:''}</td></tr>`;}).join('')||'<tr><td colspan="11" class="muted">No projects yet.</td></tr>'}</table></div>`;
 }
 
 /* ===================== Daily reports ===================== */
@@ -814,6 +816,7 @@ function rReports(){
  const cmp=closedIn('CMP',m);const ov=[];['dscm','rbe','brand'].forEach(r=>Object.entries(S.ovr?.[m]?.[r]||{}).forEach(([id,o])=>{const k=(S.settings.kras[r]||[]).flatMap(x=>x.kpis.map(kp=>({kp,kr:x}))).find(z=>z.kp.id===id);ov.push({r,o,k});}));
  h+=`<div class="card"><h3>9. Overrides (audit trail)</h3>${ov.length?`<table><tr><th>Role</th><th>KPI</th><th>Value</th><th>Reason</th></tr>${ov.map(x=>`<tr><td>${ROLES[x.r]}</td><td>${esc(x.k?x.k.kr.code+' '+kpiLabel(x.k.kp):'(removed KPI)')}</td><td>${x.o.v}</td><td>${esc(x.o.reason)}</td></tr>`).join('')}</table>`:'<div class="muted small">No overrides this month — every score is purely measured.</div>'}</div></div>`;
  h+=`<div class="card" style="margin-top:14px"><h3>10. Campaigns closed this month</h3>${cmp.length?`<table><tr><th>ID</th><th>Campaign</th><th>Goal</th><th>Result</th><th>Achievement</th><th>On time</th></tr>${cmp.map(i=>`<tr><td>${i.id}</td><td>${esc(i.title)}</td><td>${esc(i.goalTarget||'—')}</td><td>${esc(i.goalActual||'—')}</td><td>${+i.goalTarget?Math.round((+i.goalActual||0)/(+i.goalTarget)*100)+'%':'—'}</td><td>${withinTat(i)===true?'Yes':withinTat(i)===false?'No':'—'}</td></tr>`).join('')}</table>`:'<div class="muted small">None.</div>'}</div>`;
+ h+=`<div class="card" style="margin-top:14px"><h3>11. Projects — timeline and performance</h3><div class="tw"><table><tr><th>Project</th><th>Lead</th><th>Tasks done</th><th>Done vs plan</th><th>On-time delivery</th><th>Missed</th><th>Planned end</th><th>RAG</th></tr>${S.items.filter(i=>i.isProject&&i.status!=='Cancelled').map(i=>{const pp=projProg(i);return`<tr><td>${i.id} · ${esc(i.title)}</td><td class="small">${pp?esc(RSHORT[pp.lead]||''):esc(RSHORT[ownerRole(i)]||'')}</td><td>${pp?pp.done+'/'+pp.total:'—'}</td><td>${pp?pp.pct+'% vs '+pp.plan+'%':stageP(i)+'% (stage)'}</td><td>${pp&&pp.otd!=null?pp.otd+'%':'—'}</td><td>${pp?pp.missed:'—'}</td><td class="small">${pp?fmtD(pp.end):fmtD(i.revisedEnd)}</td><td>${ragPill(rag(i))}</td></tr>`;}).join('')||'<tr><td colspan="8" class="muted">No projects.</td></tr>'}</table></div></div>`;
  return h;
 }
 function exportCsv(){const cols=['id','log','title','dept','requester','type','kra','priority','conf','loggedAt','due','stage','pct','status','closedAt','withinTat','paused','revisions','score','system','vendor','vendorTicket','outage','repeat','isProject','expedited','blocker'];const rows=S.items.map(i=>{const d=effDue(i);const o={...i,kra:kraOf(i),due:d?dtStr(d):'',stage:stageN(i),pct:stageP(i),withinTat:withinTat(i),expedited:i.expedite?i.expedite.at:''};return cols.map(c=>`"${String(o[c]??'').replace(/"/g,'""')}"`).join(',');});dl('digital_division_logs_'+today()+'.csv',[cols.join(','),...rows].join('\n'),'text/csv');}
@@ -1090,7 +1093,126 @@ function eventJobs(){
    out.push({id:'ev'+e.id+'_'+k.id,role:k.role,kra:k.kra,name:k.name+' · '+evTitle(e),freq:'event',evidence:k.evidence||'',active:true,dates:[d],ev:e.id,off,tname:k.name,late});});});
  EVC={sig,jobs:out};return out;
 }
-const allJobs=()=>S.settings.jobs.concat(eventJobs());
+const allJobs=()=>S.settings.jobs.concat(eventJobs(),projectJobs());
+/* ===================== Project plans (tasks under a project) ===================== */
+let PJC={sig:'',jobs:[]},projOpen=null,PED=null;
+const PWL={1:'Normal',2:'Important',3:'Critical'};
+const RSHORT={dscm:'DSCM',rbe:'RBE',brand:'Brand'};
+function projectJobs(){
+ const its=S.items.filter(i=>i.isProject&&i.pplan&&(i.pplan.tasks||[]).length&&i.status!=='Cancelled');
+ const sig=EVV+'|'+(S.settings.holidays||[]).length+'|'+its.map(i=>i.id+':'+i.version).join(',');
+ if(PJC.sig===sig)return PJC.jobs;
+ const out=[];
+ its.forEach(i=>{const p=i.pplan,w=+p.weight||1;(p.tasks||[]).forEach(k=>{if(!k.due||!k.role||!k.id)return;
+  out.push({id:'pj'+i.id+'_'+k.id,role:k.role,kra:k.kra,name:k.name+' · '+i.id,freq:'event',evidence:k.evidence||'',active:true,dates:[k.due],proj:i.id,pw:w,tname:k.name,ptitle:i.title,pstart:k.start||''});});});
+ PJC={sig,jobs:out};return out;
+}
+const hasPlan=i=>!!(i&&i.isProject&&i.pplan&&(i.pplan.tasks||[]).some(k=>k.due&&k.role));
+function projProg(i){
+ if(!hasPlan(i))return null;
+ const t=today(),js=projectJobs().filter(j=>j.proj===i.id),ps=i.pplan.start||'';
+ const rows=js.map(j=>{const d=j.dates[0],s=jStat(j,d),r=S.jobs[jKey(j,d)]||{};return{j,d,s,r,start:j.pstart&&j.pstart<=d?j.pstart:(ps&&ps<=d?ps:d)};}).sort((a,b)=>a.d.localeCompare(b.d));
+ const c={ontime:0,late:0,missed:0,na:0,open:0,upcoming:0};
+ rows.forEach(x=>{if(x.s==='today'||x.s==='due')c.open++;else c[x.s]++;});
+ const total=rows.length-c.na,done=c.ontime+c.late;
+ const planned=rows.filter(x=>x.s!=='na'&&x.d<=t).length;
+ const pct=total?Math.round(done/total*100):0,plan=total?Math.round(planned/total*100):0;
+ const judged=c.ontime+c.late+c.missed;
+ const otd=judged?Math.round(c.ontime/judged*100):null;
+ const next=rows.find(x=>!['ontime','late','na'].includes(x.s));
+ const start=ps&&(!rows.length||ps<=rows[0].d)?ps:(rows.length?rows.map(x=>x.start).sort()[0]:'');
+ const end=i.revisedEnd||i.pplan.end||(rows.length?rows[rows.length-1].d:'');
+ const person={},kra={};
+ rows.forEach(x=>{if(x.s==='na')return;
+  const p=person[x.j.role]=person[x.j.role]||{n:0,done:0,ontime:0,missed:0};p.n++;if(x.s==='ontime'||x.s==='late')p.done++;if(x.s==='ontime')p.ontime++;if(x.s==='missed')p.missed++;
+  const kk=x.j.role+'|'+x.j.kra;const q=kra[kk]=kra[kk]||{role:x.j.role,code:x.j.kra,n:0,done:0,missed:0};q.n++;if(x.s==='ontime'||x.s==='late')q.done++;if(x.s==='missed')q.missed++;});
+ return{rows,c,total,done,pct,plan,var:pct-plan,otd,missed:c.missed,left:total-done,next,start,end,person,kra,weight:+i.pplan.weight||1,lead:i.pplan.lead||ownerRole(i)};
+}
+function projDaysLeft(pp){if(!pp.end)return null;return Math.round((pDate(pp.end)-pDate(today()))/864e5);}
+function progBar(pp){return`<div style="position:relative"><div class="bar" style="height:10px"><i style="width:${pp.pct}%;background:${pp.var<=-10?'var(--amber)':'var(--green)'}"></i></div><div title="Planned ${pp.plan}%" style="position:absolute;top:-3px;left:${pp.plan}%;width:2px;height:16px;background:var(--navy)"></div></div>`;}
+function openProject(id){projOpen=id;tab='proj';render();window.scrollTo(0,0);}
+function ovProjects(){
+ const list=S.items.filter(i=>i.isProject&&isOpen(i)).sort((a,b)=>{const o={Red:0,Amber:1,Green:2,Done:3};return o[rag(a)]-o[rag(b)];});
+ const rows=list.map(i=>{const pp=projProg(i),rg=rag(i);
+  return`<tr class="click" onclick="openProject('${i.id}')"><td><b>${i.id}</b></td><td>${esc(i.title)}<div class="small muted">${pp?'Lead: '+esc(RSHORT[pp.lead]||pp.lead)+' · weight '+PWL[pp.weight]:'No task plan yet'}</div></td>
+  <td style="min-width:170px">${pp?`<div class="small"><b>${pp.pct}%</b> done · plan ${pp.plan}% · ${pp.done}/${pp.total} tasks</div>${progBar(pp)}`:`<div class="small">${esc(stageN(i))} · ${stageP(i)}%</div><div class="bar"><i style="width:${stageP(i)}%"></i></div>`}</td>
+  <td class="small">${pp&&pp.next?esc(pp.next.j.tname)+'<div class="muted">'+esc(RSHORT[pp.next.j.role])+' · due '+fmtD(pp.next.d)+'</div>':'—'}</td>
+  <td class="small">${pp?(pp.missed?'<span class="warnline">'+pp.missed+' missed</span>':'on track'):''}</td><td>${ragPill(rg)}</td></tr>`;}).join('');
+ return`<div class="card" style="margin-top:14px"><div class="row"><h3 style="margin:0">Project progress (${list.length} open)</h3><span class="sp"></span><button class="btn sm sec" onclick="go('proj')">All projects</button></div>
+ <p class="small muted" style="margin:4px 0 8px">Bar = work done from the project's task plan; the dark tick marks where it should be by today. Click a project for its timeline and performance.</p>
+ ${list.length?`<div class="tw"><table><tr><th>ID</th><th>Project</th><th>Progress</th><th>Next task</th><th>Delays</th><th>RAG</th></tr>${rows}</table></div>`:'<div class="muted small">No open projects.</div>'}</div>`;
+}
+function ganttHtml(pp,i){
+ const ds=[pp.start,pp.end,...pp.rows.map(x=>x.start),...pp.rows.map(x=>x.d)].filter(Boolean).sort();
+ const a=pDate(ds[0]),b=pDate(ds[ds.length-1]);const span=Math.max(1,Math.round((b-a)/864e5)+1);
+ const pos=d=>Math.max(0,Math.min(100,(pDate(d)-a)/864e5/span*100));
+ const col={ontime:'#2E9E6B',late:'#D9A21B',missed:'#B3261E',na:'#9AA5B1',open:'#0E2A47',today:'#0E2A47',due:'#0E2A47',upcoming:'#8FA3BF'};
+ const t=today();const tp=(pDate(t)>=a&&pDate(t)<=b)?pos(t):null;
+ let grid='',head='';for(let d=new Date(a.getFullYear(),a.getMonth(),1);d<=b;d=new Date(d.getFullYear(),d.getMonth()+1,1)){if(d<a)continue;const x=pos(ymd(d));grid+=`<div style="position:absolute;left:${x}%;top:0;bottom:0;border-left:1px dashed #D5DAE0"></div>`;head+=`<span class="small muted" style="position:absolute;left:${x}%;padding-left:3px;white-space:nowrap">${d.toLocaleDateString('en-IN',{month:'short',year:'2-digit'})}</span>`;}
+ const row=x=>{const l=pos(x.start),w=Math.max(1.3,pos(x.d)-l);return`<div style="display:flex;align-items:center;border-top:1px solid #F0F2F5;min-height:26px"><div style="width:34%;padding:3px 8px 3px 0" class="small"><b>${esc(x.j.tname)}</b> <span class="muted">· ${esc(RSHORT[x.j.role])}</span></div><div style="width:66%;position:relative;height:26px">${grid}<div title="${esc(x.j.tname)} — due ${fmtD(x.d)} (${x.s})" style="position:absolute;left:${l}%;width:${w}%;top:7px;height:12px;border-radius:6px;background:${col[x.s]||'#0E2A47'}"></div>${tp!=null?`<div style="position:absolute;left:${tp}%;top:0;bottom:0;border-left:2px solid var(--red)"></div>`:''}</div></div>`;};
+ return`<div style="display:flex"><div style="width:34%"></div><div style="width:66%;position:relative;height:18px">${head}</div></div><div>${pp.rows.map(row).join('')}</div><div class="small muted" style="margin-top:6px"><span style="color:#2E9E6B">■</span> done on time &nbsp;<span style="color:#D9A21B">■</span> done late &nbsp;<span style="color:#B3261E">■</span> missed &nbsp;<span style="color:#0E2A47">■</span> due now &nbsp;<span style="color:#8FA3BF">■</span> upcoming &nbsp;<span style="color:var(--red)">|</span> today</div>`;
+}
+function rProjDetail(){
+ const i=S.allItems.find(x=>x.id===projOpen);if(!i){projOpen=null;return rProjects();}
+ const pp=projProg(i),rg=rag(i),hos=isHos();
+ let h=`<div class="row"><button class="btn sec sm" onclick="projOpen=null;render()">&larr; All projects</button><h2 style="margin:0 0 0 8px">${esc(i.id)} · ${esc(i.title)}</h2> ${ragPill(rg)}<span class="sp"></span>${hos?`<button class="btn gold noprint" onclick="pedOpen('${i.id}')">${pp?'Edit task plan':'+ Add task plan'}</button>`:''}<button class="btn sec noprint" onclick="openItem('${i.id}')">Request details</button><button class="btn sec noprint" onclick="saveViewToNexus()">Save to Nexus</button></div>`;
+ h+=`<p class="small muted">Request pipeline: <b>${esc(stageN(i))}</b> (${stageP(i)}%) · ${esc(i.dept||'')} · ${i.blocker?'<span class="warnline">Blocker: '+esc(i.blocker)+'</span>':'no blocker'}${i.revisedEnd?' · revised end '+fmtD(i.revisedEnd):''}</p>`;
+ if(!pp){return h+`<div class="card"><h3>No task plan yet</h3><p>Add the jobs that make up this project (who does what by when and under which KRA). They then appear in each person's checklist, count toward their KRA score, and this page will show the timeline and project performance.</p>${hos?`<button class="btn gold" onclick="pedOpen('${i.id}')">Add task plan</button>`:'<p class="small muted">Only the Head of Sales can add the task plan.</p>'}</div>`;}
+ const dl=projDaysLeft(pp);
+ h+=`<div class="grid g5" style="margin:10px 0">
+  <div class="card stat"><div class="n">${pp.pct}%</div><div class="l">Work done (${pp.done} of ${pp.total} tasks)</div></div>
+  <div class="card stat"><div class="n">${pp.plan}%</div><div class="l">Should be done by today</div></div>
+  <div class="card stat ${pp.var<=-10?'warn':''}"><div class="n">${pp.var>0?'+':''}${pp.var}</div><div class="l">Schedule variance (points)</div></div>
+  <div class="card stat"><div class="n">${pp.otd==null?'—':pp.otd+'%'}</div><div class="l">On-time delivery of finished/judged tasks</div></div>
+  <div class="card stat ${pp.missed?'warn':''}"><div class="n">${pp.missed}</div><div class="l">Missed tasks</div></div></div>
+ <div class="card"><div class="row"><b>Progress</b><span class="sp"></span><span class="small muted">Lead: <b>${esc(pname(pp.lead))}</b> (${esc(RSHORT[pp.lead]||pp.lead)}) · weight <b>${PWL[pp.weight]}</b> · ${fmtD(pp.start)} → ${fmtD(pp.end)}${dl==null?'':dl>=0?' · '+dl+' days left':' · <span class="warnline">'+(-dl)+' days past end</span>'}</span></div>${progBar(pp)}</div>
+ <div class="card" style="margin-top:14px"><h3>Timeline</h3>${ganttHtml(pp,i)}</div>`;
+ const stl={ontime:'<span class="pill p-green">On time</span>',late:'<span class="pill p-amber">Late</span>',missed:'<span class="pill p-red">Missed</span>',na:'<span class="pill">N/A</span>',today:'<span class="pill p-navy">Due today</span>',due:'<span class="pill p-red">Overdue</span>',upcoming:'<span class="pill">Upcoming</span>'};
+ h+=`<div class="card tw" style="margin-top:14px"><h3>Tasks (these are also in each person's checklist)</h3><table><tr><th>Task</th><th>Owner</th><th>KRA</th><th>Start</th><th>Due</th><th>Status</th><th>Done on</th><th>Evidence</th></tr>${pp.rows.map(x=>`<tr><td>${esc(x.j.tname)}</td><td class="small">${esc(pname(x.j.role))}<div class="muted">${esc(RSHORT[x.j.role])}</div></td><td class="small">${esc(x.j.kra)}</td><td class="small">${fmtD(x.start)}</td><td class="small">${fmtD(x.d)}</td><td>${stl[x.s]||x.s}</td><td class="small">${x.r.doneAt?fmtD(x.r.doneAt.slice(0,10)):'—'}</td><td class="small">${esc(x.j.evidence||'')}</td></tr>`).join('')}</table></div>`;
+ h+=`<div class="grid g2" style="margin-top:14px"><div class="card"><h3>Performance by person</h3><table><tr><th>Person</th><th>Tasks</th><th>Done</th><th>On time</th><th>Missed</th></tr>${Object.keys(pp.person).map(r=>{const p=pp.person[r];return`<tr><td>${esc(pname(r))}<div class="small muted">${esc(RSHORT[r])}</div></td><td>${p.n}</td><td>${p.done}</td><td>${p.done?Math.round(p.ontime/p.done*100)+'%':'—'}</td><td>${p.missed?'<b class="warnline">'+p.missed+'</b>':0}</td></tr>`;}).join('')}</table></div>
+ <div class="card"><h3>Effect on KRA scores</h3><p class="small muted" style="margin:0 0 6px">Each task counts in "Scheduled jobs done on time" of the KRA shown, multiplied by this project's weight (${PWL[pp.weight]} = ×${pp.weight}).</p><table><tr><th>Person · KRA</th><th>Tasks</th><th>Done</th><th>Missed</th></tr>${Object.keys(pp.kra).map(k=>{const q=pp.kra[k],kr=(S.settings.kras[q.role]||[]).find(x=>x.code===q.code);return`<tr><td>${esc(RSHORT[q.role])} · ${esc(q.code)} <span class="small muted">${esc(kr?kr.name:'')}</span></td><td>${q.n}</td><td>${q.done}</td><td>${q.missed||0}</td></tr>`;}).join('')}</table></div></div>`;
+ return h;
+}
+/* ---- plan editor (Head of Sales) ---- */
+function pedKras(role){return S.settings.kras[role]||[];}
+function pedOpen(id){if(!isHos())return;const it=S.allItems.find(x=>x.id===id);if(!it)return;
+ const p=it.pplan?clone(it.pplan):{lead:ownerRole(it),start:(it.loggedAt||'').slice(0,10)||today(),end:'',weight:1,tasks:[]};
+ PED={id,plan:p};editing={pp:1};pedDraw();$('#modal').style.display='flex';}
+function pedDraw(){const p=PED.plan;const roleSel=(v,fn)=>`<select onchange="${fn}">${['dscm','rbe','brand'].map(r=>`<option value="${r}" ${v===r?'selected':''}>${esc(RSHORT[r])} — ${esc(pname(r))}</option>`).join('')}</select>`;
+ $('#mbox').innerHTML=`<div class="row"><h2 style="margin:0">Task plan · ${esc(PED.id)}</h2><span class="sp"></span><button class="btn sec sm" onclick="closeModal()">Close</button></div>
+ <p class="small muted">Only people of the Digital Division can be given project tasks. Every task becomes a checklist job for its owner and counts toward the chosen KRA.</p>
+ <div class="grid g4"><label>Project lead${roleSel(p.lead,"pedSet('lead',this.value)")}</label><label>Start<input type="date" value="${esc(p.start||'')}" onchange="pedSet('start',this.value)"></label><label>Planned end<input type="date" value="${esc(p.end||'')}" onchange="pedSet('end',this.value)"></label>
+ <label>Project weight in KRA score<select onchange="pedSet('weight',+this.value)">${[1,2,3].map(n=>`<option value="${n}" ${+p.weight===n?'selected':''}>${PWL[n]} (×${n})</option>`).join('')}</select></label></div>
+ <div class="tw" style="margin-top:10px"><table><tr><th>Task</th><th>Owner</th><th>KRA</th><th>Start (optional)</th><th>Due</th><th>Evidence</th><th></th></tr>${p.tasks.map((k,n)=>`<tr><td><input style="width:100%;min-width:180px" value="${esc(k.name)}" onchange="pedTask(${n},'name',this.value)"></td>
+ <td><select onchange="pedTask(${n},'role',this.value,1)">${['dscm','rbe','brand'].map(r=>`<option value="${r}" ${k.role===r?'selected':''}>${esc(RSHORT[r])}</option>`).join('')}</select></td>
+ <td><select onchange="pedTask(${n},'kra',this.value)">${pedKras(k.role).map(kr=>`<option value="${esc(kr.code)}" ${k.kra===kr.code?'selected':''}>${esc(kr.code)} ${esc(kr.name.slice(0,34))}</option>`).join('')}</select></td>
+ <td><input type="date" value="${esc(k.start||'')}" onchange="pedTask(${n},'start',this.value)"></td><td><input type="date" value="${esc(k.due||'')}" onchange="pedTask(${n},'due',this.value)"></td>
+ <td><input value="${esc(k.evidence||'')}" onchange="pedTask(${n},'evidence',this.value)" placeholder="e.g. file link"></td><td><button class="btn sm danger" onclick="pedDel(${n})">✕</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">No tasks yet. Add one or paste several below.</td></tr>'}</table></div>
+ <div class="row" style="margin-top:8px"><button class="btn sec sm" onclick="pedAdd()">+ Add task</button></div>
+ <label class="full" style="margin-top:8px">Or paste many tasks — one per line: <i>Task name | due date (e.g. 28-12-2026) | owner (dscm / rbe / brand, optional) | KRA code (optional)</i>. Owner and KRA are guessed from the wording if left out; check them in the table afterwards.<textarea id="ped_txt" rows="4" placeholder="Design landing page | 24-12-2026 | brand&#10;Set up tracking | 26-12-2026&#10;Launch announcement | 30-12-2026 | rbe | R2"></textarea></label>
+ <div class="row" style="margin-top:6px"><button class="btn sec sm" onclick="pedPaste()">Add pasted tasks</button><span class="sp"></span><button class="btn gold" onclick="pedSave()">Save plan</button></div>`;}
+function pedSet(k,v){PED.plan[k]=v;}
+function pedTask(n,k,v,redraw){const t=PED.plan.tasks[n];t[k]=v;if(k==='role'){const ks=pedKras(v);if(!ks.some(x=>x.code===t.kra))t.kra=ks[0]?ks[0].code:'';}if(redraw)pedDraw();}
+function pedAdd(){const l=PED.plan.lead||'dscm';PED.plan.tasks.push({id:uid(),name:'',role:l,kra:(pedKras(l)[0]||{}).code||'',start:'',due:'',evidence:''});pedDraw();}
+function pedDel(n){PED.plan.tasks.splice(n,1);pedDraw();}
+function pedDate(s){s=(s||'').trim();let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);if(m)return m[1]+'-'+pad(+m[2])+'-'+pad(+m[3]);m=s.match(/^(\d{1,2})[\-\/\.](\d{1,2})[\-\/\.](\d{2,4})$/);if(m){const y=+m[3]<100?2000+(+m[3]):+m[3];return y+'-'+pad(+m[2])+'-'+pad(+m[1]);}m=s.match(/^(\d{1,2})[\-\/\.](\d{1,2})$/);if(m)return new Date().getFullYear()+'-'+pad(+m[2])+'-'+pad(+m[1]);return'';}
+function pedPaste(){const txt=(document.getElementById('ped_txt')||{}).value||'';if(!txt.trim())return;let n=0;
+ txt.split('\n').map(l=>l.trim()).filter(Boolean).forEach(raw=>{
+  const parts=raw.replace(/^[\-\*•\d\.\)\s]+/,'').split(/\s*\|\s*|\t/).map(x=>x.trim());let due='';const rest=[];
+  parts.forEach((p,ix)=>{const d=ix>0?pedDate(p):'';if(d&&!due)due=d;else rest.push(p);});
+  const g=qParse(rest.join(' | '))[0];if(!g)return;
+  PED.plan.tasks.push({id:uid(),name:g.name,role:g.role,kra:g.kra,start:'',due,evidence:g.evidence||''});n++;});
+ pedDraw();toast(n+' task(s) added — check owner, KRA and due date');}
+async function pedSave(){if(!isHos()||!PED)return;const p=PED.plan;
+ const bad=p.tasks.findIndex(k=>!k.name.trim()||!k.role||!k.kra||!k.due);
+ if(bad>=0){alert('Task '+(bad+1)+' needs a name, owner, KRA and due date.');return;}
+ const outside=p.tasks.find(k=>!['dscm','rbe','brand'].includes(k.role));if(outside){alert('Tasks can only go to the Digital Division.');return;}
+ const it0=S.allItems.find(x=>x.id===PED.id);if(!it0)return;
+ const it=clone(it0);it.isProject=true;it.pplan={lead:p.lead,start:p.start||'',end:p.end||'',weight:+p.weight||1,tasks:p.tasks.map(k=>({id:k.id,name:k.name.trim(),role:k.role,kra:k.kra,start:k.start||'',due:k.due,evidence:(k.evidence||'').trim()}))};
+ it.history=it.history||[];it.history.push(hist('Project task plan updated',p.tasks.length+' tasks · lead '+(RSHORT[p.lead]||p.lead)+' · weight '+(PWL[+p.weight]||'Normal')));
+ try{nexusLogEvent(CTX.profile,'dd_project_plan',{id:it.id,tasks:p.tasks.length});}catch(e){}
+ closeModal();projOpen=it.id;tab='proj';await putItem(it,'Project plan saved');}
+
 function evProg(e){const gl=S.settings.goLive||'';const js=eventJobs().filter(j=>j.ev===e.id&&(!gl||j.dates[0]>=gl));let done=0,missed=0,na=0,open=0;js.forEach(j=>{const s=jStat(j,j.dates[0]);if(s==='ontime'||s==='late')done++;else if(s==='na')na++;else if(s==='missed')missed++;else open++;});return{total:js.length-na,done,missed,open,js};}
 function evProgPill(e){if(!e.date)return'<span class="pill">no date yet</span>';const p=evProg(e);if(!p.total)return'<span class="pill">no tasks</span>';const c=p.done===p.total?'p-green':p.missed?'p-red':'p-amber';return`<span class="pill ${c}">${p.done}/${p.total} done${p.missed?' · '+p.missed+' missed':''}</span>`;}
 function evJobsFor(role,m,kra){const out=[];eventJobs().filter(j=>j.role===role&&(!kra||j.kra===kra)).forEach(j=>dueDates(j,m).forEach(d=>{const s=jStat(j,d);if(s==='upcoming')return;out.push({j,d,s});}));const o={missed:0,due:1,today:2,late:3,ontime:4,na:5,upcoming:6};return out.sort((a,b)=>o[a.s]-o[b.s]||a.d.localeCompare(b.d));}
