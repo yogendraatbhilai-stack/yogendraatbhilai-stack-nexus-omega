@@ -101,7 +101,7 @@ footer{text-align:center;color:var(--muted);font-size:11.5px;padding:20px}
 </head>
 <body>
 <header>
-  <div><h1 id="hTitle">Digital Division Console</h1><div class="sub">Digital Systems · Resource Building · Brand Division — every score measured from recorded work · <span style="opacity:.7">build 21-Dec-d</span></div></div>
+  <div><h1 id="hTitle">Digital Division Console</h1><div class="sub">Digital Systems · Resource Building · Brand Division — every score measured from recorded work · <span style="opacity:.7">build 24-Dec-a</span></div></div>
   <div class="hos" id="hHos"></div>
 </header>
 <nav id="nav"></nav>
@@ -177,6 +177,7 @@ const SRC={
  team_reviewed:{l:'Team daily reports reviewed by DSCM',u:'%'},
  team_verified:{l:'Team jobs verified within 2 working days',u:'%'},
  ev_ontime:{l:'Event checklist tasks done on time — this KRA',u:'%',k:1},
+ smm_target:{l:'SMMBC items published vs monthly target — this KRA',u:'%',k:1},
  ev_ready:{l:'Events fully prepared before the event date (all pre-event tasks done)',u:'%'}
 };
 
@@ -415,6 +416,7 @@ function metric(src,m,role,kra){
   case'brand_reviews':{const r=repOf('brand',m);return pct(r.reduce((a,d)=>a+(+d.reviewsReplied||0),0),r.reduce((a,d)=>a+(+d.reviewsNew||0),0));}
   case'awareness_change':{const c=S.meas[m];if(!c||c.awareness===''||c.awareness==null)return null;let p=m;for(let i=0;i<12;i++){p=prevMonth(p);const x=S.meas[p];if(x&&x.awareness!==''&&x.awareness!=null)return r1(+c.awareness-+x.awareness);}return null;}
   case'rep_dscm':case'rep_rbe':case'rep_brand':{let w=workDaysInMonth(m);const tt=today();if(tt.startsWith(m)&&isWork(new Date())&&!S.daily.some(x=>x.date===tt&&x.role===src.slice(4)))w--;return w?Math.min(100,pct(repOf(src.slice(4),m).length,w)):null;}
+  case'smm_target':{const r=smmTargetRows(m,role,kra);const tg=r.reduce((a,x)=>a+x.target,0);return tg?r1(r.reduce((a,x)=>a+x.pub,0)/tg*100):null;}
   case'ev_ontime':{const st={ontime:0,late:0,missed:0};eventJobs().filter(j=>j.role===role&&(!kra||j.kra===kra)).forEach(j=>dueDates(j,m).forEach(d=>{const x=jStat(j,d);if(st[x]!=null)st[x]++;}));const n=st.ontime+st.late+st.missed;return n?r1((st.ontime+st.late*S.settings.lateCredit/100)/n*100):null;}
   case'ev_ready':{const evs=(S.settings.events||[]).filter(e=>e.date&&e.status!=='cancelled'&&e.date.startsWith(m)&&e.date<=today());let n=0,ok=0;evs.forEach(e=>{const js=eventJobs().filter(j=>j.ev===e.id&&j.role===role&&j.off<=0);if(!js.length)return;n++;if(js.every(j=>{const r=S.jobs[jKey(j,j.dates[0])];return r&&(r.na||(r.doneAt&&r.doneAt.slice(0,10)<=e.date));}))ok++;});return pct(ok,n);}
   case'team_reviewed':{const r=[...repOf('rbe',m),...repOf('brand',m)];return pct(r.filter(x=>x.reviewed).length,r.length);}
@@ -536,6 +538,7 @@ function kpiEvidence(src,m,role,kra){
  const note=t=>`<p class="small muted" style="margin:0 0 8px">${t}</p>`;
  const mm=x=>x==null||x===''?'—':x;
  switch(src){
+  case'smm_target':{const r=smmTargetRows(m,role,kra);if(!r.length)return note('No content type with a monthly target is assigned to this KRA yet. Set a Monthly target on a content type in SMMBC → Content types & steps.');return note('Items are counted as published when their last step (the publish step) is done. An item counts for the person and KRA of that last step. Published items are measured against the monthly target of the content type.')+`<div class="tw"><table><tr><th>Content type</th><th>Target</th><th>Published</th><th>Planned</th><th>Short by</th></tr>${r.map(x=>`<tr><td><b>${esc(x.t.kpi||x.t.name)}</b></td><td>${x.target}</td><td>${x.pub}</td><td>${x.planned}</td><td>${x.pub>=x.target?'<span class="pill p-green">target met</span>':'<b class="warnline">'+(x.target-x.pub)+'</b>'}</td></tr>`).join('')}</table></div>`;}
   case'ev_ontime':return note('Checklist tasks created automatically from the Event calendar for this KRA that fell due this month. Done on or before the due date = on time.')+drJobs(evJobsFor(role,m,kra));
   case'ev_ready':{const evs=(S.settings.events||[]).filter(e=>e.date&&e.status!=='cancelled'&&e.date.startsWith(m)&&e.date<=today());return note('Events held this month: were all this person\'s pre-event tasks done by the event date?')+(evs.length?`<div class="tw"><table><tr><th>Event</th><th>Date</th><th>Pre-event tasks</th></tr>${evs.map(e=>{const js=eventJobs().filter(j=>j.ev===e.id&&j.role===role&&j.off<=0);const ok=js.filter(j=>{const r=S.jobs[jKey(j,j.dates[0])];return r&&(r.na||(r.doneAt&&r.doneAt.slice(0,10)<=e.date));}).length;return`<tr><td>${esc(evTitle(e))}</td><td>${fmtD(e.date)}</td><td>${js.length?ok+' of '+js.length+' done in time':'none for this role'}</td></tr>`;}).join('')}</table></div>`:'<div class="muted">No events held yet this month.</div>');}
   case'sched':return note('Counts every scheduled job of this KRA that fell due this month. Done on or before the grace date = on time.')+drJobs(jobsFor(role,m,kra));
@@ -1136,6 +1139,13 @@ function smmJobs(){
    out.push({id:'sm'+e.id+'_'+k.id,role:k.role,kra:k.kra,name:k.name+' · '+smTitle(e),freq:'event',evidence:k.evidence||'',active:true,dates:[d],smm:e.id,off,final:off===maxOff,tname:k.name,late});});});
  SMMC={sig,jobs:out};return out;
 }
+/* publish step of a content type = its last step; that step's person & KRA own the monthly target */
+function smFinalTask(t){const ks=(t.tasks||[]);if(!ks.length)return null;return ks.reduce((a,k)=>(+k.off||0)>=(+a.off||0)?k:a,ks[0]);}
+function smmTargetRows(m,role,kra){
+ return smmTypes().map(t=>{const f=smFinalTask(t),target=+t.target||0;if(!f||!target||f.role!==role||(kra&&f.kra!==kra))return null;
+  const es=(S.settings.smm||[]).filter(e=>e.type===t.id&&e.status!=='cancelled'&&smMonthOf(e)===m);
+  return{t,target,planned:es.length,pub:es.filter(e=>smProg(e).published).length,f};}).filter(Boolean);
+}
 function smProg(e){
  const gl=S.settings.goLive||'';const js=smmJobs().filter(j=>j.smm===e.id).sort((a,b)=>a.off-b.off);
  const rows=js.map(j=>({j,d:j.dates[0],s:jStat(j,j.dates[0])}));
@@ -1191,7 +1201,7 @@ function rSmmDash(m,es){
   const ot=st.length?Math.round(st.filter(s=>s==='ontime').length/st.length*100):null;
   return{t,n:x.length,pub,od,ot,target:+t.target||0};};
  const rows=smmTypes().map(row);
- let h=`<div class="card tw" style="margin-top:10px"><h3>KPI by content type — ${monthLabel(m)}</h3><table><tr><th>KPI</th><th>Planned</th><th>Monthly target</th><th>Published</th><th>Plan vs target</th><th>Steps on time</th><th>Overdue steps</th></tr>${rows.map(r=>`<tr><td><b style="color:${smTypeCol(r.t.id)}">${esc(r.t.kpi||r.t.name)}</b></td><td>${r.n}</td><td>${r.target||'—'}</td><td>${r.pub}</td><td>${r.target?`<div class="bar"><i style="width:${Math.min(100,r.n/r.target*100)}%;background:${r.n>=r.target?'var(--green)':'var(--amber)'}"></i></div><div class="small muted">${r.n} of ${r.target} planned${r.n<r.target?' · <span class="warnline">short by '+(r.target-r.n)+'</span>':''}</div>`:'—'}</td><td>${r.ot==null?'—':r.ot+'%'}</td><td>${r.od?'<b class="warnline">'+r.od+'</b>':0}</td></tr>`).join('')}</table></div>`;
+ let h=`<div class="card tw" style="margin-top:10px"><h3>KPI by content type — ${monthLabel(m)}</h3><table><tr><th>KPI</th><th>Planned</th><th>Monthly target</th><th>Published</th><th>Published vs target</th><th>Plan vs target</th><th>Steps on time</th><th>Overdue steps</th></tr>${rows.map(r=>`<tr><td><b style="color:${smTypeCol(r.t.id)}">${esc(r.t.kpi||r.t.name)}</b></td><td>${r.n}</td><td>${r.target||'—'}</td><td>${r.pub}</td><td>${r.target?`<div class="bar"><i style="width:${Math.min(100,r.pub/r.target*100)}%;background:${r.pub>=r.target?'var(--green)':'var(--red)'}"></i></div><div class="small muted">${r.pub} of ${r.target} published${r.pub<r.target?' · <span class="warnline">short by '+(r.target-r.pub)+'</span>':' ✓'}</div>`:'—'}</td><td>${r.target?`<div class="bar"><i style="width:${Math.min(100,r.n/r.target*100)}%;background:${r.n>=r.target?'var(--green)':'var(--amber)'}"></i></div><div class="small muted">${r.n} of ${r.target} planned${r.n<r.target?' · <span class="warnline">short by '+(r.target-r.n)+'</span>':''}</div>`:'—'}</td><td>${r.ot==null?'—':r.ot+'%'}</td><td>${r.od?'<b class="warnline">'+r.od+'</b>':0}</td></tr>`).join('')}</table></div>`;
  const by=(f)=>{const o={};live.forEach(e=>f(e).forEach(k=>{const q=o[k]=o[k]||{n:0,pub:0};q.n++;if(smProg(e).published)q.pub++;}));return Object.entries(o).sort((a,b)=>b[1].n-a[1].n);};
  const tb=(title,arr)=>`<div class="card"><h3>${title}</h3><table><tr><th></th><th>Planned</th><th>Published</th></tr>${arr.map(([k,q])=>`<tr><td>${esc(k)}</td><td>${q.n}</td><td>${q.pub}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">—</td></tr>'}</table></div>`;
  h+=`<div class="grid g2" style="margin-top:12px">${tb('By platform',by(e=>e.platforms&&e.platforms.length?e.platforms:['(no platform set)']))}${tb('By division',by(e=>[e.division||'(not set)']))}</div>`;
@@ -1269,11 +1279,19 @@ async function smImport(){if(!smCanPlan())return;const lines=(v('sm_paste')||'')
  if(bad.length)alert(n+' entry(ies) added. Lines not understood (need date, type and subheading): '+bad.join(', '));
  closeModal();render();toast(isHos()?n+' entry(ies) added':n+' entry(ies) sent to Head of Sales for approval');}
 /* ---- types editor ---- */
+function smTargetHint(t){
+ const f=smFinalTask(t),tg=+t.target||0;if(!f)return'';
+ if(!tg)return'<div class="small muted" style="margin-top:6px">Set a <b>Monthly target</b> (e.g. 4) to score this KPI: the number of items published each month is then measured against it.</div>';
+ const kr=((S.settings.kras[f.role]||[]).find(k=>k.code===f.kra)),has=kr&&kr.kpis.some(k=>k.src==='smm_target');
+ return`<div class="small" style="margin-top:6px">Target <b>${tg}</b> published per month counts for <b>${esc(ROLES[f.role]||f.role)}</b> · KRA <b>${esc(f.kra||'—')}</b> (the person and KRA of the last step). ${has?'<span class="pill p-green">Scored in this KRA ✓</span>':kr?'<span class="warnline">Not scored yet.</span> <button class="btn sm gold" onclick="smTargetKpi(\''+f.role+'\',\''+esc(f.kra)+'\')">Add the KPI to '+esc(f.kra)+'</button>':'<span class="warnline">Pick a KRA on the last step.</span>'}</div>`;
+}
+function smTargetKpi(role,code){const kr=(S.settings.kras[role]||[]).find(k=>k.code===code);if(!kr)return;if(!kr.kpis.some(k=>k.src==='smm_target'))kr.kpis.push(K('smm_target',100));save();render();toast('KPI added to '+code+'. It shares this KRA\'s weight with its other KPIs.');}
 function rSmmTypes(){
  const roles=[['dscm',ROLES.dscm],['rbe',ROLES.rbe],['brand',ROLES.brand]];
  let h=`<p class="small muted">Each content type is a KPI (e.g. Podcast) with its own step list, owners and KRA links. <b>Days</b>: negative = before the publish date, 0 = publish day, positive = after. The last step (largest day) marks the item as Published. Changes apply to all entries of that type.</p><div class="row"><span class="sp"></span><button class="btn sec" onclick="addRow('settings.smmTypes',{id:'t'+uid(),name:'New content type',short:'New',kpi:'New items published',target:0,tasks:[]})">+ Content type</button></div>`;
  smmTypes().forEach((t,i)=>{const b=`settings.smmTypes.${i}`;const used=(S.settings.smm||[]).filter(e=>e.type===t.id).length;
   h+=`<div class="card" style="margin-top:12px"><div class="row"><label class="small" style="flex:1">Type name${I(b+'.name','text','100%')}</label><label class="small">Short name${I(b+'.short','text','100px')}</label><label class="small">KPI label${I(b+'.kpi','text','170px')}</label><label class="small">Monthly target${I(b+'.target','n','70px')}</label><span class="small muted">${used} entry(ies)</span>${used?'':`<button class="x" onclick="delRow('settings.smmTypes',${i})">✕</button>`}</div>
+  ${smTargetHint(t)}
   <div class="tw"><table><tr><th style="width:150px">Who</th><th style="width:210px">KRA</th><th style="width:80px">Days</th><th>Step</th><th>Evidence expected</th><th style="width:30px"></th></tr>${(t.tasks||[]).map((k,j)=>{const p=b+'.tasks.'+j;return`<tr><td>${SEL(p+'.role',roles,true)}</td><td>${SEL(p+'.kra',kraCodes(k.role),true)}</td><td>${I(p+'.off','n','70px')}</td><td>${I(p+'.name','text','100%')}</td><td>${I(p+'.evidence','text','100%')}</td><td><button class="x" onclick="delRow('${b}.tasks',${j})">✕</button></td></tr>`;}).join('')}</table></div>
   <button class="btn sm sec" style="margin-top:6px" onclick="addRow('${b}.tasks',{id:'t'+uid(),role:'rbe',kra:'${((S.settings.kras.rbe||[])[0]||{}).code||''}',off:-3,name:'New step',evidence:''})">+ Step</button></div>`;});
  return h;
